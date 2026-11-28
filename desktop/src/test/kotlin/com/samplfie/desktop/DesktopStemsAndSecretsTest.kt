@@ -1,14 +1,23 @@
 package com.samplfie.desktop
 
+import com.samplfie.desktop.audio.DesktopMp3Exporter
 import com.samplfie.desktop.audio.DesktopWavCodec
 import com.samplfie.desktop.audio.SignalAnalyzer
+import com.samplfie.desktop.model.DesktopAudioBuffer
 import com.samplfie.desktop.model.SignalWaveformType
+import com.samplfie.desktop.stems.DesktopDisbandClient
 import com.samplfie.desktop.stems.DesktopDisbandStem
+import com.samplfie.desktop.stems.DesktopMvsepAlgorithm
+import com.samplfie.desktop.stems.DesktopMvsepOutputFormat
 import com.samplfie.desktop.stems.DesktopSecretsVault
+import com.samplfie.desktop.stems.DesktopStemLogger
 import com.samplfie.desktop.stems.DesktopStemPreset
+import com.samplfie.desktop.stems.DesktopStemProvider
+import com.samplfie.desktop.stems.DesktopStemUploadEncoding
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,6 +178,7 @@ class DesktopStemsAndSecretsTest {
         try {
             controller.saveSecretKey(DesktopSecretsVault.KEY_DISBAND_API_KEY, "desk_err_key_555")
             controller.saveSecretKey(DesktopSecretsVault.KEY_DISBAND_BASE_URL, "http://127.0.0.1:$port/v1")
+            controller.setStemUploadUrlOnly(false)
             controller.applyStemPreset(DesktopStemPreset.VOCALS_ONLY)
             assertTrue(controller.requestStemSeparation())
 
@@ -269,6 +279,7 @@ class DesktopStemsAndSecretsTest {
         try {
             controller.saveSecretKey(DesktopSecretsVault.KEY_DISBAND_API_KEY, "desk_413_key")
             controller.saveSecretKey(DesktopSecretsVault.KEY_DISBAND_BASE_URL, "http://127.0.0.1:$port/v1")
+            controller.setStemUploadUrlOnly(false)
             controller.applyStemPreset(DesktopStemPreset.VOCALS_ONLY)
             assertTrue(controller.requestStemSeparation())
 
@@ -288,6 +299,194 @@ class DesktopStemsAndSecretsTest {
         } finally {
             controller.shutdown()
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun desktopController_defaultUploadUrlOnlySkipsDirectPostEnforces4200KBCapAndRetriesTransientPoll() {
+        val sr = 44100
+        val seconds = 35 // Stereo PCM16 WAV ~ 6.17 MB (> 4.2MB cap)
+        val largeSamples = FloatArray(sr * 2 * seconds) { idx ->
+            (0.35f * kotlin.math.sin(2.0 * kotlin.math.PI * 220.0 * (idx / 2) / sr)).toFloat()
+        }
+        val largeMix = DesktopAudioBuffer(largeSamples, sr, 2, "desktop_vercel_mix")
+        val client = DesktopDisbandClient()
+        val monoCompact = client.prepareUploadPayload(
+            sourceBuffer = largeMix,
+            uploadEncoding = DesktopStemUploadEncoding.MP3_MONO
+        )
+        assertTrue(monoCompact.fileName.endsWith(".mp3"))
+        assertEquals("audio/mpeg", monoCompact.contentType)
+        assertTrue("Expected <= 4.2MB cap, got ${monoCompact.bytes.size}", monoCompact.bytes.size <= 4_200_000)
+
+        val stemWav = DesktopWavCodec.encodeToBytes(
+            SignalAnalyzer.generateTestSignal(SignalWaveformType.SINE, 440.0, 0.25f, 44100, 1)
+        )
+        var directPostCount = 0
+        var reservePostCount = 0
+        var putCount = 0
+        var pollCalls = 0
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+        server.createContext("/v1/separations") { ex ->
+            val path = ex.requestURI.path
+            val query = ex.requestURI.rawQuery.orEmpty()
+            ex.requestBody.readBytes()
+            when {
+                ex.requestMethod == "POST" && path == "/v1/separations" && !query.contains("bytes=") -> {
+                    directPostCount++
+                    ex.sendResponseHeaders(413, 0)
+                    ex.responseBody.close()
+                }
+                ex.requestMethod == "POST" && path == "/v1/separations" && query.contains("bytes=") -> {
+                    reservePostCount++
+                    val json = """{"id":"desk_url_only_1","status":"uploading","upload_url":"http://127.0.0.1:$port/upload/desk_url_only_1"}"""
+                    val b = json.toByteArray()
+                    ex.sendResponseHeaders(202, b.size.toLong())
+                    ex.responseBody.use { it.write(b) }
+                }
+                ex.requestMethod == "GET" && path == "/v1/separations/desk_url_only_1" -> {
+                    pollCalls++
+                    if (pollCalls == 1) {
+                        val err = """{"error":"gateway timeout"}""".toByteArray()
+                        ex.sendResponseHeaders(504, err.size.toLong())
+                        ex.responseBody.use { it.write(err) }
+                    } else {
+                        val json = """{"data":{"id":"desk_url_only_1","status":"completed","charge":9,"duration":0.25,"stems":{"vocals":{"wav":{"url":"http://127.0.0.1:$port/v1/separations/desk_url_only_1/stems/vocals/wav","bytes":${stemWav.size}}}}}}"""
+                        val b = json.toByteArray()
+                        ex.sendResponseHeaders(200, b.size.toLong())
+                        ex.responseBody.use { it.write(b) }
+                    }
+                }
+                ex.requestMethod == "GET" && path.endsWith("/stems/vocals/wav") -> {
+                    ex.sendResponseHeaders(200, stemWav.size.toLong())
+                    ex.responseBody.use { it.write(stemWav) }
+                }
+                else -> {
+                    ex.sendResponseHeaders(404, 0)
+                    ex.responseBody.close()
+                }
+            }
+        }
+        server.createContext("/upload/desk_url_only_1") { ex ->
+            putCount++
+            ex.requestBody.readBytes()
+            ex.sendResponseHeaders(200, -1)
+            ex.close()
+        }
+        server.start()
+        val controller = DesktopStudioController()
+        try {
+            assertTrue("Default DesktopStemState.uploadUrlOnly must be true", controller.stemState.value.uploadUrlOnly)
+            controller.saveSecretKey(DesktopSecretsVault.KEY_DISBAND_API_KEY, "desk_url_only_key")
+            controller.saveSecretKey(DesktopSecretsVault.KEY_DISBAND_BASE_URL, "http://127.0.0.1:$port/v1")
+            controller.setStemUploadEncoding(DesktopStemUploadEncoding.MP3_MONO)
+            controller.applyStemPreset(DesktopStemPreset.VOCALS_ONLY)
+            assertTrue(controller.requestStemSeparation())
+
+            val deadline = System.currentTimeMillis() + 8000
+            while (controller.stemState.value.isRunning && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25)
+            }
+            val st = controller.stemState.value
+            assertFalse(st.isRunning)
+            assertEquals("READY", st.jobStatusLabel)
+            assertEquals("Upload URL Only must NOT execute direct binary POST", 0, directPostCount)
+            assertEquals(1, reservePostCount)
+            assertEquals(1, putCount)
+            assertEquals(2, pollCalls)
+            assertTrue(st.debugLog.contains("COMPLETED") || st.debugLog.contains("COMPLETE"))
+            assertNotNull(st.lastLogFilePath)
+            assertEquals(1, st.separatedStems.size)
+        } finally {
+            controller.shutdown()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun desktopController_mvsepProviderCreatesPollsAndDecodesMp3Stems() {
+        val tone = SignalAnalyzer.generateTestSignal(SignalWaveformType.SINE, 330.0, 0.35f, 44100, 1)
+        val tmpMp3 = File.createTempFile("mvsep_stem_", ".mp3")
+        DesktopMp3Exporter.encodeToFile(tone, tmpMp3, bitrateKbps = 96)
+        val mp3Bytes = tmpMp3.readBytes()
+        tmpMp3.delete()
+
+        var createBodyText = ""
+        var getCalls = 0
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+        server.createContext("/api/separation/create") { ex ->
+            createBodyText = String(ex.requestBody.readBytes(), Charsets.UTF_8)
+            val json = """{"success":true,"data":{"hash":"mv_desk_hash_1"}}"""
+            val b = json.toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/api/separation/get") { ex ->
+            getCalls++
+            val json = if (getCalls == 1) {
+                """{"success":true,"data":{"status":"processing","queue_position":2}}"""
+            } else {
+                """{"success":true,"data":{"status":"done","files":[{"url":"http://127.0.0.1:$port/files/vocals.mp3","type":"vocals","size":${mp3Bytes.size}}]}}"""
+            }
+            val b = json.toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/files/vocals.mp3") { ex ->
+            ex.sendResponseHeaders(200, mp3Bytes.size.toLong())
+            ex.responseBody.use { it.write(mp3Bytes) }
+        }
+        server.start()
+
+        val controller = DesktopStudioController()
+        try {
+            controller.saveSecretKey(DesktopSecretsVault.KEY_MVSEP_API_KEY, "mv_desk_token_abc")
+            controller.saveSecretKey(DesktopSecretsVault.KEY_MVSEP_BASE_URL, "http://127.0.0.1:$port/api")
+            controller.setStemProvider(DesktopStemProvider.MVSEP)
+            controller.setMvsepAlgorithm(DesktopMvsepAlgorithm.BS_ROFORMER)
+            controller.setMvsepOutputFormat(DesktopMvsepOutputFormat.MP3_320)
+            assertTrue(controller.requestStemSeparation())
+
+            val deadline = System.currentTimeMillis() + 8000
+            while (controller.stemState.value.isRunning && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25)
+            }
+            val st = controller.stemState.value
+            assertFalse(st.isRunning)
+            assertEquals("READY", st.jobStatusLabel)
+            assertTrue(createBodyText.contains("mv_desk_token_abc"))
+            assertTrue(createBodyText.contains("name=\"sep_type\"\r\n\r\n40"))
+            assertTrue(createBodyText.contains("name=\"audiofile\""))
+            assertEquals(1, st.separatedStems.size)
+            assertEquals("vocals", st.separatedStems.first().stemId)
+            assertTrue(st.separatedStems.first().buffer.frameCount > 0)
+        } finally {
+            controller.shutdown()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun desktopStemLogger_writesRollingAndSessionAndExportFiles() {
+        val dir = Files.createTempDirectory("samplfie_logs_").toFile()
+        try {
+            val logger = DesktopStemLogger(dir)
+            val sessionFile = logger.startSession("MVSEP")
+            logger.appendLine("INFO", "UPLOAD", "Prepared 128KB mono mp3")
+            logger.appendRawBlock("ERROR", "HTTP 500\nBody")
+            val exportTarget = File(dir, "exported/custom.log")
+            logger.exportToFile(exportTarget)
+
+            assertTrue(sessionFile.exists())
+            assertTrue(logger.rollingLogFile.exists())
+            assertTrue(exportTarget.exists())
+            val txt = exportTarget.readText()
+            assertTrue(txt.contains("Prepared 128KB mono mp3"))
+            assertTrue(txt.contains("HTTP 500"))
+        } finally {
+            dir.deleteRecursively()
         }
     }
 

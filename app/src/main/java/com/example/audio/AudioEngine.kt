@@ -141,7 +141,8 @@ object Mp3Jump3rDecoder {
                 offset += chunkLen
 
                 var decoded = mpg.hip_decode1_headers(mp, chunk, chunkLen, pcmL, pcmR, mp3Data)
-                while (decoded > 0 && framesDecoded < MAX_DECODE_FRAMES) {
+                var zeroStreak = 0
+                while ((decoded > 0 || (decoded == 0 && mp3Data.header_parsed && zeroStreak < 4)) && framesDecoded < MAX_DECODE_FRAMES) {
                     if (mp3Data.header_parsed) {
                         headerSeen = true
                         if (mp3Data.samplerate in 8000..192000) detectedSampleRate = mp3Data.samplerate
@@ -149,8 +150,13 @@ object Mp3Jump3rDecoder {
                         if (mp3Data.bitrate > 0) detectedBitrate = mp3Data.bitrate
                         detectedMode = mp3Data.mode
                     }
-                    appendDecodedPcm(outSamples, pcmL, pcmR, decoded, detectedChannels)
-                    framesDecoded += decoded
+                    if (decoded > 0) {
+                        zeroStreak = 0
+                        appendDecodedPcm(outSamples, pcmL, pcmR, decoded, detectedChannels)
+                        framesDecoded += decoded
+                    } else {
+                        zeroStreak++
+                    }
                     decoded = mpg.hip_decode1_headers(mp, emptyInput, 0, pcmL, pcmR, mp3Data)
                 }
                 if (decoded < 0) {
@@ -163,9 +169,17 @@ object Mp3Jump3rDecoder {
 
             // Drain any remaining buffered samples
             var tailGuard = 0
+            var tailZeroStreak = 0
             while (tailGuard < 64 && framesDecoded < MAX_DECODE_FRAMES) {
                 val decoded = mpg.hip_decode1_headers(mp, emptyInput, 0, pcmL, pcmR, mp3Data)
-                if (decoded <= 0) break
+                if (decoded < 0) break
+                if (decoded == 0) {
+                    tailZeroStreak++
+                    if (tailZeroStreak > 6) break
+                    tailGuard++
+                    continue
+                }
+                tailZeroStreak = 0
                 if (mp3Data.header_parsed) {
                     if (mp3Data.samplerate in 8000..192000) detectedSampleRate = mp3Data.samplerate
                     if (mp3Data.stereo in 1..2) detectedChannels = mp3Data.stereo

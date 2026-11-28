@@ -77,8 +77,12 @@ import com.example.network.CollabPeerDevice
 import com.example.network.LiveBandRecordingState
 import com.example.network.NetworkLinkState
 import com.example.stems.DisbandStem
+import com.example.stems.MvsepAlgorithm
+import com.example.stems.MvsepOutputFormat
 import com.example.stems.StemPreset
+import com.example.stems.StemProvider
 import com.example.stems.StemSeparationUiState
+import com.example.stems.StemUploadEncoding
 import com.example.studio.LooperState
 import com.example.studio.SequencerState
 import com.example.studio.SyncedPlayheadState
@@ -616,6 +620,14 @@ fun CircularStudioHub(
     onSendAllStemsToTimeline: () -> Unit = {},
     onSendAllStemsToLooper: () -> Unit = {},
     onExportStemWav: (String) -> Unit = {},
+    onSetStemProvider: (StemProvider) -> Unit = {},
+    onSetStemUploadUrlOnly: (Boolean) -> Unit = {},
+    onSetStemUploadEncoding: (StemUploadEncoding) -> Unit = {},
+    onSetStemRemoteAudioUrl: (String) -> Unit = {},
+    onSetMvsepAlgorithm: (MvsepAlgorithm) -> Unit = {},
+    onSetMvsepOutputFormat: (MvsepOutputFormat) -> Unit = {},
+    onSetCustomMvsepSepType: (String) -> Unit = {},
+    onClearStemDebugLog: () -> Unit = {},
     showWheel: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -766,16 +778,16 @@ fun CircularStudioHub(
                     modifier = Modifier.testTag("booth_open_vmc_button")
                 )
                 HardwareChipToggle(
-                    label = if (secretsState.hasDisbandKey) "SECRETS & KEYS (SET)" else "SECRETS & KEYS",
-                    selected = secretsState.hasDisbandKey,
+                    label = if (secretsState.hasDisbandKey || secretsState.hasMvsepKey) "SECRETS & KEYS (SET)" else "SECRETS & KEYS",
+                    selected = secretsState.hasDisbandKey || secretsState.hasMvsepKey,
                     onClick = onOpenSecretsVault,
-                    accentColor = if (secretsState.hasDisbandKey) EmeraldSignal else AmberHot,
+                    accentColor = if (secretsState.hasDisbandKey || secretsState.hasMvsepKey) EmeraldSignal else AmberHot,
                     modifier = Modifier.testTag("booth_secrets_button")
                 )
             }
         }
 
-        // Disband AI Stem Separation Console inside Production Booth
+        // AI Stem Separation Console (Disband & MVSEP) inside Production Booth
         DisbandStemSeparationPanel(
             stemState = stemState,
             secretsState = secretsState,
@@ -791,7 +803,15 @@ fun CircularStudioHub(
             onAddStemToTimeline = onAddStemToTimeline,
             onSendAllStemsToTimeline = onSendAllStemsToTimeline,
             onSendAllStemsToLooper = onSendAllStemsToLooper,
-            onExportStemWav = onExportStemWav
+            onExportStemWav = onExportStemWav,
+            onSetProvider = onSetStemProvider,
+            onSetUploadUrlOnly = onSetStemUploadUrlOnly,
+            onSetUploadEncoding = onSetStemUploadEncoding,
+            onSetRemoteAudioUrl = onSetStemRemoteAudioUrl,
+            onSetMvsepAlgorithm = onSetMvsepAlgorithm,
+            onSetMvsepOutputFormat = onSetMvsepOutputFormat,
+            onSetCustomMvsepSepType = onSetCustomMvsepSepType,
+            onClearDebugLog = onClearStemDebugLog
         )
 
         // Master Production Control Strip (Transport, Stomp, Mode, I/O)

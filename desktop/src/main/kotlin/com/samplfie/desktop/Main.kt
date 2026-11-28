@@ -142,6 +142,15 @@ class SamplfieDesktopFrame(
         onSendAllStemsToTracks = { controller.sendAllSeparatedStemsToTimeline() },
         onSendAllStemsToLooper = { controller.sendAllSeparatedStemsToLooper() },
         onSaveStemWav = { stemId -> chooseAndSaveStemWav(stemId) },
+        onSetStemProvider = { controller.setStemProvider(it) },
+        onSetStemUploadUrlOnly = { controller.setStemUploadUrlOnly(it) },
+        onSetStemUploadEncoding = { controller.setStemUploadEncoding(it) },
+        onSetStemRemoteAudioUrl = { controller.setStemRemoteAudioUrl(it) },
+        onSetMvsepAlgorithm = { controller.setMvsepAlgorithm(it) },
+        onSetMvsepOutputFormat = { controller.setMvsepOutputFormat(it) },
+        onSetCustomMvsepSepType = { controller.setCustomMvsepSepType(it) },
+        onClearStemDebugLog = { controller.clearStemDebugLog() },
+        onSaveStemDebugLogAs = { chooseAndSaveStemDebugLog() },
         onOpenCollabDialog = { openCollabDialog() },
         onToggleBandRec = { controller.toggleLiveBandRecording() }
     )
@@ -567,7 +576,8 @@ class SamplfieDesktopFrame(
         val vaultMenu = JMenu("Stems & Vault").apply {
             foreground = StudioTheme.TextPrimary
             add(JMenuItem("Secrets & Keys Vault…").apply { addActionListener { openSecretsVaultDialog() } })
-            add(JMenuItem("Separate Stems (Disband API)…").apply { addActionListener { triggerStemSeparationWithPrompt() } })
+            add(JMenuItem("Separate Stems (Disband / MVSEP)…").apply { addActionListener { triggerStemSeparationWithPrompt() } })
+            add(JMenuItem("Save Stem Debug Log As…").apply { addActionListener { chooseAndSaveStemDebugLog() } })
         }
         val viewMenu = JMenu("View / Scale").apply {
             foreground = StudioTheme.TextPrimary
@@ -612,8 +622,9 @@ class SamplfieDesktopFrame(
 
         topBandBtn.text = if (ui.bandRecState.isRecording) "REC $linkedCount/4" else "BAND $linkedCount/4 (${ui.bandRecState.myStyle.shortTag})"
         topBandBtn.foreground = if (ui.bandRecState.isRecording) StudioTheme.TacCoral else if (linkedCount > 0) StudioTheme.EmeraldSignal else StudioTheme.NeonCyan
-        topSecretsBtn.text = if (secrets.hasDisbandKey) "KEYS OK" else "SET KEYS"
-        topSecretsBtn.foreground = if (secrets.hasDisbandKey) StudioTheme.EmeraldSignal else StudioTheme.AmberHot
+        val hasAnyStemKey = secrets.hasDisbandKey || secrets.hasMvsepKey
+        topSecretsBtn.text = if (hasAnyStemKey) "KEYS OK" else "SET KEYS"
+        topSecretsBtn.foreground = if (hasAnyStemKey) StudioTheme.EmeraldSignal else StudioTheme.AmberHot
         stationTitleLabel.text = "· ${ui.station.fullTitle}"
         topStatusLabel.text = ui.statusLine
         cardLayout.show(cardHost, ui.station.name)
@@ -681,7 +692,7 @@ class SamplfieDesktopFrame(
             } finally {
                 showingAllStemsConfirmModal = false
             }
-        } else if (st.errorMessage?.contains("DISBAND_API_KEY MISSING", ignoreCase = true) == true) {
+        } else if (st.errorMessage?.contains("API_KEY MISSING", ignoreCase = true) == true) {
             openSecretsVaultDialog()
         }
     }
@@ -748,6 +759,26 @@ class SamplfieDesktopFrame(
             else File(chooser.selectedFile.absolutePath + ".mp3")
             controller.exportMp3(f).onFailure {
                 JOptionPane.showMessageDialog(this, it.message ?: "Export failed", "Export Error", JOptionPane.ERROR_MESSAGE)
+            }
+        }
+    }
+
+    private fun chooseAndSaveStemDebugLog() {
+        val chooser = JFileChooser(controller.defaultExportDir).apply {
+            dialogTitle = "Save Stem Separation Debug Log"
+            selectedFile = File(controller.defaultExportDir, "samplfie2_stems_debug.log")
+            fileFilter = FileNameExtensionFilter("Log / Text Files (*.log, *.txt)", "log", "txt")
+        }
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            val f = if (chooser.selectedFile.extension.equals("log", true) || chooser.selectedFile.extension.equals("txt", true)) {
+                chooser.selectedFile
+            } else {
+                File(chooser.selectedFile.absolutePath + ".log")
+            }
+            controller.exportStemDebugLogToFile(f).onSuccess { saved ->
+                JOptionPane.showMessageDialog(this, "Saved stem debug log:\n${saved.absolutePath}", "Log Saved", JOptionPane.INFORMATION_MESSAGE)
+            }.onFailure { err ->
+                JOptionPane.showMessageDialog(this, err.message ?: "Failed to save log", "Log Save Error", JOptionPane.ERROR_MESSAGE)
             }
         }
     }

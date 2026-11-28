@@ -4,6 +4,8 @@ import com.example.audio.AudioBuffer
 import com.example.audio.AudioSampleFormat
 import com.example.audio.WavCodec
 import com.sun.net.httpserver.HttpServer
+import de.sciss.jump3r.Main as LameMain
+import java.io.File
 import java.net.InetSocketAddress
 import kotlin.math.PI
 import kotlin.math.sin
@@ -202,6 +204,172 @@ class DisbandErrorPayloadTest {
             assertTrue("Reserved signed PUT must NOT send Authorization header", !reservedPutHadAuthHeader)
             assertEquals(1, tracks.size)
             assertEquals("vocals", tracks.first().stemId)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `prepareUploadPayload enforces 4200KB Vercel cap via mono MP3 folddown`() {
+        val sr = 44100
+        val seconds = 35 // Stereo 44.1kHz PCM16 WAV ~ 6.17 MB
+        val totalSamples = sr * 2 * seconds
+        val samples = FloatArray(totalSamples) { idx ->
+            (0.35f * sin(2.0 * PI * 220.0 * (idx / 2) / sr)).toFloat()
+        }
+        val hugeMix = AudioBuffer(samples, sr, 2, "huge_vercel_mix")
+        val client = DisbandApiClient()
+
+        val monoPrepared = client.prepareUploadPayload(
+            sourceBuffer = hugeMix,
+            uploadEncoding = StemUploadEncoding.MP3_MONO
+        )
+        assertTrue(monoPrepared.fileName.endsWith(".mp3"))
+        assertEquals("audio/mpeg", monoPrepared.contentType)
+        assertTrue("Expected <= 4,200,000 bytes, got ${monoPrepared.bytes.size}", monoPrepared.bytes.size <= 4_200_000)
+        assertTrue(monoPrepared.summaryLabel.contains("mono") || monoPrepared.summaryLabel.contains("MP3"))
+    }
+
+    @Test
+    fun `uploadUrlOnly skips direct POST and retries transient 503 poll`() {
+        val sr = 44100
+        val toneSamples = FloatArray(sr / 4) { i -> (0.4f * sin(2.0 * PI * 330.0 * i / sr)).toFloat() }
+        val source = AudioBuffer(toneSamples, sr, 1, "url_only_clip")
+        val stemWav = WavCodec.encodeToBytes(source, AudioSampleFormat.PCM_16, dither = false)
+
+        var directPostCount = 0
+        var reservePostCount = 0
+        var putCount = 0
+        var pollCalls = 0
+        val logs = mutableListOf<String>()
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+        server.createContext("/v1/separations") { ex ->
+            val path = ex.requestURI.path
+            val query = ex.requestURI.rawQuery.orEmpty()
+            ex.requestBody.readBytes()
+            when {
+                ex.requestMethod == "POST" && path == "/v1/separations" && !query.contains("bytes=") -> {
+                    directPostCount++
+                    ex.sendResponseHeaders(413, 0)
+                    ex.responseBody.close()
+                }
+                ex.requestMethod == "POST" && path == "/v1/separations" && query.contains("bytes=") -> {
+                    reservePostCount++
+                    val json = """{"id":"sep_url_only_1","status":"uploading","upload_url":"http://127.0.0.1:$port/upload/sep_url_only_1"}"""
+                    val b = json.toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(202, b.size.toLong())
+                    ex.responseBody.use { it.write(b) }
+                }
+                ex.requestMethod == "GET" && path == "/v1/separations/sep_url_only_1" -> {
+                    pollCalls++
+                    if (pollCalls == 1) {
+                        val err = """{"error":"temporary 503"}""".toByteArray(Charsets.UTF_8)
+                        ex.sendResponseHeaders(503, err.size.toLong())
+                        ex.responseBody.use { it.write(err) }
+                    } else {
+                        val json = """{"data":{"id":"sep_url_only_1","status":"done","charge":7,"duration":0.25,"stems":{"vocals":{"wav":{"url":"http://127.0.0.1:$port/v1/separations/sep_url_only_1/stems/vocals/wav","bytes":${stemWav.size}}}}}}"""
+                        val b = json.toByteArray(Charsets.UTF_8)
+                        ex.sendResponseHeaders(200, b.size.toLong())
+                        ex.responseBody.use { it.write(b) }
+                    }
+                }
+                ex.requestMethod == "GET" && path.endsWith("/stems/vocals/wav") -> {
+                    ex.sendResponseHeaders(200, stemWav.size.toLong())
+                    ex.responseBody.use { it.write(stemWav) }
+                }
+                else -> {
+                    ex.sendResponseHeaders(404, 0)
+                    ex.responseBody.close()
+                }
+            }
+        }
+        server.createContext("/upload/sep_url_only_1") { ex ->
+            putCount++
+            ex.requestBody.readBytes()
+            ex.sendResponseHeaders(200, -1)
+            ex.close()
+        }
+        server.start()
+        try {
+            val client = DisbandApiClient()
+            val (job, tracks) = client.separateAndDownloadStems(
+                baseUrl = "http://127.0.0.1:$port/v1",
+                apiKey = "key_url_only",
+                stems = listOf(DisbandStem.VOCALS),
+                sourceBuffer = source,
+                uploadUrlOnly = true,
+                uploadEncoding = StemUploadEncoding.MP3_MONO,
+                onDebugLog = { logs += it }
+            )
+            assertEquals("sep_url_only_1", job.id)
+            assertEquals(0, directPostCount)
+            assertEquals(1, reservePostCount)
+            assertEquals(1, putCount)
+            assertEquals(2, pollCalls)
+            assertEquals(1, tracks.size)
+            assertTrue(logs.any { it.contains("URL-ONLY") || it.contains("RETRY") || it.contains("503") })
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `mvsepApiClient multipart create poll and decode mp3 stem`() {
+        val sr = 44100
+        val wavFile = File.createTempFile("mv_src_", ".wav")
+        val mp3File = File.createTempFile("mv_out_", ".mp3")
+        val tone = testTone()
+        wavFile.writeBytes(WavCodec.encodeToBytes(tone, AudioSampleFormat.PCM_16, dither = false))
+        LameMain().run(arrayOf("--silent", "-b", "96", wavFile.absolutePath, mp3File.absolutePath))
+        val mp3Bytes = mp3File.readBytes()
+        wavFile.delete()
+        mp3File.delete()
+
+        var createBodyText = ""
+        var getCalls = 0
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+        server.createContext("/api/separation/create") { ex ->
+            createBodyText = String(ex.requestBody.readBytes(), Charsets.UTF_8)
+            val b = """{"success":true,"data":{"hash":"mv_android_hash_1"}}""".toByteArray(Charsets.UTF_8)
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/api/separation/get") { ex ->
+            getCalls++
+            val json = if (getCalls == 1) {
+                """{"success":true,"data":{"status":"waiting","queue_position":1}}"""
+            } else {
+                """{"success":true,"data":{"status":"done","files":[{"url":"http://127.0.0.1:$port/dl/vocals.mp3","type":"vocals","size":${mp3Bytes.size}}]}}"""
+            }
+            val b = json.toByteArray(Charsets.UTF_8)
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/dl/vocals.mp3") { ex ->
+            ex.sendResponseHeaders(200, mp3Bytes.size.toLong())
+            ex.responseBody.use { it.write(mp3Bytes) }
+        }
+        server.start()
+        try {
+            val mvsep = MvsepApiClient()
+            val (job, tracks) = mvsep.separateAndDownloadStems(
+                baseUrl = "http://127.0.0.1:$port/api",
+                apiToken = "mvsep_tok_android_1",
+                sourceBuffer = tone,
+                sepType = MvsepAlgorithm.BS_ROFORMER.sepType,
+                outputFormat = MvsepOutputFormat.MP3_320,
+                pollIntervalMs = 20L
+            )
+            assertEquals("mv_android_hash_1", job.id)
+            assertTrue(createBodyText.contains("mvsep_tok_android_1"))
+            assertTrue(createBodyText.contains("name=\"sep_type\"\r\n\r\n40"))
+            assertTrue(createBodyText.contains("name=\"audiofile\""))
+            assertEquals(1, tracks.size)
+            assertEquals("vocals", tracks.first().stemId)
+            assertTrue(tracks.first().buffer.frameCount > 0)
         } finally {
             server.stop(0)
         }

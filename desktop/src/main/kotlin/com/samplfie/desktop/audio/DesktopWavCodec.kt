@@ -230,7 +230,8 @@ object DesktopMp3Exporter {
                 DesktopWavCodec.writeWav(buffer, tempWav, DesktopSampleFormat.PCM_16, dither = false)
                 val main = Main()
                 val args = arrayOf(
-                    "-b", bitrateKbps.coerceIn(128, 320).toString(),
+                    "--silent",
+                    "-b", bitrateKbps.coerceIn(64, 320).toString(),
                     "--cbr",
                     "-q", "2",
                     tempWav.absolutePath,
@@ -249,3 +250,164 @@ object DesktopMp3Exporter {
         }
     }
 }
+
+object DesktopMp3Decoder {
+    private const val CHUNK_BYTES = 4096
+    private const val MAX_PCM_SAMPLES_PER_CH = 1152 * 2
+    private const val MAX_DECODE_FRAMES = 44100 * 600 // 10 min safety cap
+
+    fun isLikelyMp3(bytes: ByteArray, fileName: String = ""): Boolean {
+        if (fileName.endsWith(".mp3", ignoreCase = true)) return true
+        if (bytes.size >= 3 &&
+            bytes[0] == 'I'.code.toByte() &&
+            bytes[1] == 'D'.code.toByte() &&
+            bytes[2] == '3'.code.toByte()
+        ) return true
+        val off = skipId3v2Offset(bytes)
+        if (off + 1 < bytes.size) {
+            val b0 = bytes[off].toInt() and 0xFF
+            val b1 = bytes[off + 1].toInt() and 0xFF
+            if (b0 == 0xFF && (b1 and 0xE0) == 0xE0) return true
+        }
+        return false
+    }
+
+    private fun skipId3v2Offset(bytes: ByteArray): Int {
+        var pos = 0
+        if (bytes.size >= 10 &&
+            bytes[0] == 'I'.code.toByte() &&
+            bytes[1] == 'D'.code.toByte() &&
+            bytes[2] == '3'.code.toByte()
+        ) {
+            val s0 = bytes[6].toInt() and 0x7F
+            val s1 = bytes[7].toInt() and 0x7F
+            val s2 = bytes[8].toInt() and 0x7F
+            val s3 = bytes[9].toInt() and 0x7F
+            val tagSize = (s0 shl 21) or (s1 shl 14) or (s2 shl 7) or s3
+            pos = (10 + tagSize).coerceIn(0, bytes.size)
+        }
+        val scanEnd = minOf(bytes.size - 1, pos + 4096)
+        var i = pos
+        while (i < scanEnd) {
+            val b0 = bytes[i].toInt() and 0xFF
+            val b1 = bytes[i + 1].toInt() and 0xFF
+            if (b0 == 0xFF && (b1 and 0xE0) == 0xE0 && (b1 and 0x06) != 0x00) {
+                return i
+            }
+            i++
+        }
+        return pos
+    }
+
+    fun decodeMp3Bytes(bytes: ByteArray, trackName: String = "MP3_TRACK"): Result<DesktopAudioBuffer> = runCatching {
+        require(bytes.size >= 16) { "MP3 payload is empty or too short (${bytes.size} bytes)" }
+        val startOffset = skipId3v2Offset(bytes)
+        require(startOffset < bytes.size) { "MP3 payload contains only ID3 metadata without audio frames" }
+
+        val common = de.sciss.jump3r.mpg.Common()
+        val vbrTag = de.sciss.jump3r.mp3.VBRTag()
+        val interf = de.sciss.jump3r.mpg.Interface().apply { setModules(vbrTag, common) }
+        val mpg = de.sciss.jump3r.mpg.MPGLib().apply { setModules(interf, common) }
+        val mp = mpg.hip_decode_init()
+            ?: throw IllegalStateException("jump3r MPGLib.hip_decode_init() returned null")
+
+        val pcmL = ShortArray(MAX_PCM_SAMPLES_PER_CH)
+        val pcmR = ShortArray(MAX_PCM_SAMPLES_PER_CH)
+        val emptyInput = ByteArray(0)
+        val mp3Data = de.sciss.jump3r.mp3.MP3Data()
+
+        var detectedSampleRate = 44100
+        var detectedChannels = 2
+        var headerSeen = false
+        var framesDecoded = 0
+        var errorCount = 0
+        var out = FloatArray(maxOf(4096, minOf(bytes.size * 6, 44100 * 60)))
+        var outSize = 0
+
+        fun ensureCap(extra: Int) {
+            if (outSize + extra > out.size) {
+                var nextCap = out.size * 2
+                while (nextCap < outSize + extra) nextCap *= 2
+                out = out.copyOf(nextCap)
+            }
+        }
+
+        fun appendPcm(count: Int, channels: Int) {
+            val n = minOf(count, minOf(pcmL.size, pcmR.size))
+            if (channels == 1) {
+                ensureCap(n)
+                for (i in 0 until n) out[outSize++] = (pcmL[i] / 32768f).coerceIn(-1f, 1f)
+            } else {
+                ensureCap(n * 2)
+                for (i in 0 until n) {
+                    out[outSize++] = (pcmL[i] / 32768f).coerceIn(-1f, 1f)
+                    out[outSize++] = (pcmR[i] / 32768f).coerceIn(-1f, 1f)
+                }
+            }
+        }
+
+        try {
+            var offset = startOffset
+            while (offset < bytes.size && framesDecoded < MAX_DECODE_FRAMES) {
+                val chunkLen = minOf(CHUNK_BYTES, bytes.size - offset)
+                val chunk = bytes.copyOfRange(offset, offset + chunkLen)
+                offset += chunkLen
+                var decoded = mpg.hip_decode1_headers(mp, chunk, chunkLen, pcmL, pcmR, mp3Data)
+                var zeroStreak = 0
+                while ((decoded > 0 || (decoded == 0 && mp3Data.header_parsed && zeroStreak < 4)) && framesDecoded < MAX_DECODE_FRAMES) {
+                    if (mp3Data.header_parsed) {
+                        headerSeen = true
+                        if (mp3Data.samplerate in 8000..192000) detectedSampleRate = mp3Data.samplerate
+                        if (mp3Data.stereo in 1..2) detectedChannels = mp3Data.stereo
+                    }
+                    if (decoded > 0) {
+                        zeroStreak = 0
+                        appendPcm(decoded, detectedChannels)
+                        framesDecoded += decoded
+                    } else {
+                        zeroStreak++
+                    }
+                    decoded = mpg.hip_decode1_headers(mp, emptyInput, 0, pcmL, pcmR, mp3Data)
+                }
+                if (decoded < 0) {
+                    errorCount++
+                    if (!headerSeen && errorCount > 6) {
+                        throw IllegalArgumentException("Invalid or unsupported MP3 bitstream")
+                    }
+                }
+            }
+            var tailGuard = 0
+            var tailZeroStreak = 0
+            while (tailGuard < 64 && framesDecoded < MAX_DECODE_FRAMES) {
+                val decoded = mpg.hip_decode1_headers(mp, emptyInput, 0, pcmL, pcmR, mp3Data)
+                if (decoded < 0) break
+                if (decoded == 0) {
+                    tailZeroStreak++
+                    if (tailZeroStreak > 6) break
+                    tailGuard++
+                    continue
+                }
+                tailZeroStreak = 0
+                if (mp3Data.header_parsed) {
+                    if (mp3Data.samplerate in 8000..192000) detectedSampleRate = mp3Data.samplerate
+                    if (mp3Data.stereo in 1..2) detectedChannels = mp3Data.stereo
+                }
+                appendPcm(decoded, detectedChannels)
+                framesDecoded += decoded
+                tailGuard++
+            }
+        } finally {
+            runCatching { mpg.hip_decode_exit(mp) }
+        }
+
+        require(framesDecoded > 0 && outSize > 0) { "No MP3 audio frames decoded by jump3r" }
+        DesktopAudioBuffer(
+            samples = out.copyOf(outSize),
+            sampleRate = detectedSampleRate.coerceIn(8000, 192000),
+            channels = detectedChannels.coerceIn(1, 2),
+            name = trackName.ifBlank { "MP3_TRACK" },
+            sampleFormat = DesktopSampleFormat.PCM_16
+        )
+    }
+}
+

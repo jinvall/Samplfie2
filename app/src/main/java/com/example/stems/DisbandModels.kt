@@ -4,6 +4,32 @@ import com.example.audio.AudioBuffer
 import kotlin.math.ceil
 import kotlin.math.max
 
+enum class StemProvider(val label: String, val badge: String) {
+    DISBAND("Disband API", "DISBAND"),
+    MVSEP("MVSEP API", "MVSEP")
+}
+
+enum class StemUploadEncoding(val label: String, val shortTag: String) {
+    AUTO_COMPACT("Auto <=4.2MB", "AUTO"),
+    MP3_STEREO("MP3 Stereo", "MP3 ST"),
+    MP3_MONO("MP3 Mono <=4.2MB", "MP3 MONO"),
+    WAV_MONO("WAV Mono", "WAV MONO")
+}
+
+enum class MvsepAlgorithm(val sepType: Int, val label: String, val addOpt1: Int? = null) {
+    BS_ROFORMER(40, "BS-Roformer (Vox/Inst)"),
+    MELBAND_ROFORMER(48, "MelBand Roformer"),
+    HTDEMUCS_4STEM(20, "Demucs4 HT (4-Stem)"),
+    HTDEMUCS_6STEM(25, "Demucs4 6-Stem"),
+    MDX23C(37, "MDX23C (Inst/Vox)"),
+    DRUMSEP(30, "DrumSep (Kit Splits)")
+}
+
+enum class MvsepOutputFormat(val apiCode: String, val label: String, val ext: String) {
+    WAV_16("1", "WAV 16-bit", "wav"),
+    MP3_320("0", "MP3 320k", "mp3")
+}
+
 enum class StemCategory {
     PRIMARY,
     PRO_SUB,
@@ -58,8 +84,15 @@ data class SeparatedStemTrack(
 )
 
 data class StemSeparationUiState(
+    val provider: StemProvider = StemProvider.DISBAND,
     val selectedStems: Set<DisbandStem> = emptySet(),
     val useSelectionOnly: Boolean = false,
+    val uploadUrlOnly: Boolean = true,
+    val uploadEncoding: StemUploadEncoding = StemUploadEncoding.AUTO_COMPACT,
+    val remoteAudioUrl: String = "",
+    val mvsepAlgorithm: MvsepAlgorithm = MvsepAlgorithm.HTDEMUCS_4STEM,
+    val mvsepOutputFormat: MvsepOutputFormat = MvsepOutputFormat.WAV_16,
+    val customMvsepSepType: String = "",
     val showAllStemsConfirmation: Boolean = false,
     val pendingAllStemsEstimatedCredits: Int = 0,
     val pendingAudioDurationSec: Float = 0f,
@@ -70,8 +103,9 @@ data class StemSeparationUiState(
     val separatedStems: List<SeparatedStemTrack> = emptyList(),
     val errorMessage: String? = null,
     val errorPayloadDetail: String? = null,
+    val debugLog: String = "",
     val lastToastMessage: String? = null,
-    val statusMessage: String = "PICK SPECIFIC STEMS TO SEPARATE, OR LEAVE EMPTY FOR ALL-STEMS CONFIRMATION"
+    val statusMessage: String = "PICK SPECIFIC STEMS OR SWITCH TO MVSEP — UPLOAD URL ONLY + <=4.2MB MONO/MP3 ACTIVE"
 ) {
     companion object {
         fun estimateAllStemsCredits(durationSec: Float): Int {

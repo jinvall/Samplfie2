@@ -7,9 +7,13 @@ import com.samplfie.desktop.model.DesktopWorkspaceConfig
 import com.samplfie.desktop.network.CollabPeerDevice
 import com.samplfie.desktop.network.NetBridgeState
 import com.samplfie.desktop.stems.DesktopDisbandStem
+import com.samplfie.desktop.stems.DesktopMvsepAlgorithm
+import com.samplfie.desktop.stems.DesktopMvsepOutputFormat
 import com.samplfie.desktop.stems.DesktopSecretsState
 import com.samplfie.desktop.stems.DesktopStemPreset
+import com.samplfie.desktop.stems.DesktopStemProvider
 import com.samplfie.desktop.stems.DesktopStemState
+import com.samplfie.desktop.stems.DesktopStemUploadEncoding
 import com.samplfie.desktop.studio.DesktopSyncedPlayheadState
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -48,6 +52,15 @@ class ProductionBoothPanel(
     private val onSendAllStemsToTracks: () -> Unit = {},
     private val onSendAllStemsToLooper: () -> Unit = {},
     private val onSaveStemWav: (String) -> Unit = {},
+    private val onSetStemProvider: (DesktopStemProvider) -> Unit = {},
+    private val onSetStemUploadUrlOnly: (Boolean) -> Unit = {},
+    private val onSetStemUploadEncoding: (DesktopStemUploadEncoding) -> Unit = {},
+    private val onSetStemRemoteAudioUrl: (String) -> Unit = {},
+    private val onSetMvsepAlgorithm: (DesktopMvsepAlgorithm) -> Unit = {},
+    private val onSetMvsepOutputFormat: (DesktopMvsepOutputFormat) -> Unit = {},
+    private val onSetCustomMvsepSepType: (String) -> Unit = {},
+    private val onClearStemDebugLog: () -> Unit = {},
+    private val onSaveStemDebugLogAs: () -> Unit = {},
     private val onOpenCollabDialog: () -> Unit = {},
     private val onToggleBandRec: () -> Unit = {}
 ) : JPanel() {
@@ -86,7 +99,16 @@ class ProductionBoothPanel(
         onAddStemToTrack = onAddStemToTrack,
         onSendAllToTracks = onSendAllStemsToTracks,
         onSendAllToLooper = onSendAllStemsToLooper,
-        onSaveStemWav = onSaveStemWav
+        onSaveStemWav = onSaveStemWav,
+        onSetProvider = onSetStemProvider,
+        onSetUploadUrlOnly = onSetStemUploadUrlOnly,
+        onSetUploadEncoding = onSetStemUploadEncoding,
+        onSetRemoteAudioUrl = onSetStemRemoteAudioUrl,
+        onSetMvsepAlgorithm = onSetMvsepAlgorithm,
+        onSetMvsepOutputFormat = onSetMvsepOutputFormat,
+        onSetCustomMvsepSepType = onSetCustomMvsepSepType,
+        onClearDebugLog = onClearStemDebugLog,
+        onSaveDebugLogAs = onSaveStemDebugLogAs
     )
     private val collabStrip = DesktopBandCollabStrip(
         onOpenCollabDialog = onOpenCollabDialog,

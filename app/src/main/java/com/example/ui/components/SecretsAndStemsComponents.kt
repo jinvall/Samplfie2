@@ -66,10 +66,14 @@ import androidx.compose.ui.unit.sp
 import com.example.config.SecretsVaultRepository
 import com.example.config.SecretsVaultState
 import com.example.stems.DisbandStem
+import com.example.stems.MvsepAlgorithm
+import com.example.stems.MvsepOutputFormat
 import com.example.stems.SeparatedStemTrack
 import com.example.stems.StemCategory
 import com.example.stems.StemPreset
+import com.example.stems.StemProvider
 import com.example.stems.StemSeparationUiState
+import com.example.stems.StemUploadEncoding
 import com.example.ui.theme.AmberHot
 import com.example.ui.theme.BrushedPanel
 import com.example.ui.theme.EmeraldSignal
@@ -94,9 +98,13 @@ fun SecretsVaultDialog(
     var disbandKeyInput by remember { mutableStateOf("") }
     var showDisbandKey by remember { mutableStateOf(false) }
     var baseUrlInput by remember(secretsState.disbandBaseUrl) { mutableStateOf(secretsState.disbandBaseUrl) }
+    var mvsepKeyInput by remember { mutableStateOf("") }
+    var showMvsepKey by remember { mutableStateOf(false) }
+    var mvsepUrlInput by remember(secretsState.mvsepBaseUrl) { mutableStateOf(secretsState.mvsepBaseUrl) }
     var customKeyName by remember { mutableStateOf("") }
     var customKeyValue by remember { mutableStateOf("") }
     var showCustomValue by remember { mutableStateOf(false) }
+    val hasAnyStemKey = secretsState.hasDisbandKey || secretsState.hasMvsepKey
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -110,7 +118,7 @@ fun SecretsVaultDialog(
                 Icon(
                     imageVector = Icons.Filled.Key,
                     contentDescription = "Keys and Secrets Store",
-                    tint = if (secretsState.hasDisbandKey) EmeraldSignal else AmberHot
+                    tint = if (hasAnyStemKey) EmeraldSignal else AmberHot
                 )
                 Column {
                     Text(
@@ -119,9 +127,11 @@ fun SecretsVaultDialog(
                         color = TextPrimary
                     )
                     Text(
-                        text = "AES-GCM encrypted store • ${secretsState.disbandKeySource}",
+                        text = "AES-GCM • Disband: ${secretsState.disbandKeySource} • MVSEP: ${secretsState.mvsepKeySource}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (secretsState.hasDisbandKey) EmeraldSignal else AmberHot
+                        color = if (hasAnyStemKey) EmeraldSignal else AmberHot,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -234,6 +244,110 @@ fun SecretsVaultDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("SAVE ENDPOINT URL", color = NeonCyan)
+                        }
+                    }
+                }
+
+                // MVSEP API Token Card
+                Surface(
+                    color = ObsidianChassis,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (secretsState.hasMvsepKey) EmeraldSignal else VioletMod)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "MVSEP API TOKEN (MVSEP.COM)",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MagentaFx
+                            )
+                            Text(
+                                text = if (secretsState.hasMvsepKey) "SET" else "MISSING",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (secretsState.hasMvsepKey) EmeraldSignal else TacCoral,
+                                modifier = Modifier.testTag("secrets_mvsep_status")
+                            )
+                        }
+                        OutlinedTextField(
+                            value = mvsepKeyInput,
+                            onValueChange = { if (it.length <= 256) mvsepKeyInput = it },
+                            label = { Text("Enter MVSEP_API_KEY") },
+                            singleLine = true,
+                            visualTransformation = if (showMvsepKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showMvsepKey = !showMvsepKey }) {
+                                    Icon(
+                                        imageVector = if (showMvsepKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = "Toggle MVSEP token visibility",
+                                        tint = TextSecondary
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("secrets_mvsep_input")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    if (mvsepKeyInput.isNotBlank()) {
+                                        onSaveSecret(
+                                            SecretsVaultRepository.KEY_MVSEP_API_KEY,
+                                            mvsepKeyInput,
+                                            "MVSEP Stem API"
+                                        )
+                                        mvsepKeyInput = ""
+                                    }
+                                },
+                                enabled = mvsepKeyInput.isNotBlank(),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSignal),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("secrets_save_mvsep_button")
+                            ) {
+                                Text("SAVE MVSEP KEY", color = ObsidianChassis)
+                            }
+                            OutlinedButton(
+                                onClick = { onDeleteSecret(SecretsVaultRepository.KEY_MVSEP_API_KEY) },
+                                border = BorderStroke(1.dp, TacCoral),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("CLEAR", color = TacCoral)
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = mvsepUrlInput,
+                            onValueChange = { if (it.length <= 256) mvsepUrlInput = it },
+                            label = { Text("MVSEP API Base URL") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("secrets_mvsep_url_input")
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                onSaveSecret(
+                                    SecretsVaultRepository.KEY_MVSEP_BASE_URL,
+                                    mvsepUrlInput,
+                                    "MVSEP Endpoint"
+                                )
+                            },
+                            border = BorderStroke(1.dp, MagentaFx),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("SAVE MVSEP URL", color = MagentaFx)
                         }
                     }
                 }
@@ -474,16 +588,30 @@ fun DisbandStemSeparationPanel(
     onSendAllStemsToTimeline: () -> Unit,
     onSendAllStemsToLooper: () -> Unit = {},
     onExportStemWav: (String) -> Unit = {},
+    onSetProvider: (StemProvider) -> Unit = {},
+    onSetUploadUrlOnly: (Boolean) -> Unit = {},
+    onSetUploadEncoding: (StemUploadEncoding) -> Unit = {},
+    onSetRemoteAudioUrl: (String) -> Unit = {},
+    onSetMvsepAlgorithm: (MvsepAlgorithm) -> Unit = {},
+    onSetMvsepOutputFormat: (MvsepOutputFormat) -> Unit = {},
+    onSetCustomMvsepSepType: (String) -> Unit = {},
+    onClearDebugLog: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showSubStems by remember { mutableStateOf(false) }
     var showFullErrorDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val isMvsep = stemState.provider == StemProvider.MVSEP
+    val activeHasKey = if (isMvsep) secretsState.hasMvsepKey else secretsState.hasDisbandKey
+    val activeKeySource = if (isMvsep) secretsState.mvsepKeySource else secretsState.disbandKeySource
+    val hasRemoteUrl = stemState.remoteAudioUrl.trim().let {
+        it.startsWith("http://") || it.startsWith("https://")
+    }
 
-    fun copyErrorDiagnostics(text: String) {
+    fun copyDiagnosticsText(text: String, toastLabel: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("disband_error_payload", text))
-        Toast.makeText(context, "Copied full error payload & headers", Toast.LENGTH_SHORT).show()
+        cm?.setPrimaryClip(ClipData.newPlainText("samplfie_stem_diagnostics", text))
+        Toast.makeText(context, toastLabel, Toast.LENGTH_SHORT).show()
     }
 
     HardwarePanel(
@@ -497,26 +625,30 @@ fun DisbandStemSeparationPanel(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "DISBAND AI STEM SEPARATION",
+                    text = "AI STEM SEPARATION (${stemState.provider.badge})",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MagentaFx
                 )
                 Text(
-                    text = if (secretsState.hasDisbandKey) {
-                        "KEY READY (${secretsState.disbandKeySource}) • ${stemState.selectedStems.size.let { if (it == 0) "ALL-STEMS PROMPT" else "$it STEM(S)" }}"
+                    text = if (activeHasKey) {
+                        if (isMvsep) {
+                            "MVSEP KEY READY ($activeKeySource) • ${stemState.mvsepAlgorithm.label}"
+                        } else {
+                            "KEY READY ($activeKeySource) • ${stemState.selectedStems.size.let { if (it == 0) "ALL-STEMS PROMPT" else "$it STEM(S)" }}"
+                        }
                     } else {
-                        "DISBAND KEY MISSING — TAP KEYS VAULT"
+                        "${stemState.provider.badge} KEY MISSING — TAP KEYS VAULT"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (secretsState.hasDisbandKey) EmeraldSignal else AmberHot,
+                    color = if (activeHasKey) EmeraldSignal else AmberHot,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Surface(
-                color = if (secretsState.hasDisbandKey) EmeraldSignal.copy(alpha = 0.16f) else AmberHot.copy(alpha = 0.18f),
+                color = if (activeHasKey) EmeraldSignal.copy(alpha = 0.16f) else AmberHot.copy(alpha = 0.18f),
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, if (secretsState.hasDisbandKey) EmeraldSignal else AmberHot),
+                border = BorderStroke(1.dp, if (activeHasKey) EmeraldSignal else AmberHot),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(8.dp))
@@ -531,90 +663,221 @@ fun DisbandStemSeparationPanel(
                     Icon(
                         imageVector = Icons.Filled.Key,
                         contentDescription = "Open Keys and Secrets Store",
-                        tint = if (secretsState.hasDisbandKey) EmeraldSignal else AmberHot,
+                        tint = if (activeHasKey) EmeraldSignal else AmberHot,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = if (secretsState.hasDisbandKey) "KEYS OK" else "SET KEY",
+                        text = if (activeHasKey) "KEYS OK" else "SET KEY",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (secretsState.hasDisbandKey) EmeraldSignal else AmberHot
+                        color = if (activeHasKey) EmeraldSignal else AmberHot
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Quick Preset Row
-        Text("QUICK STEM PRESETS", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        // Provider Selector Row (Disband vs MVSEP)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HardwareChipToggle(
+                label = "DISBAND API",
+                selected = stemState.provider == StemProvider.DISBAND,
+                onClick = { onSetProvider(StemProvider.DISBAND) },
+                accentColor = MagentaFx,
+                modifier = Modifier.testTag("stem_provider_disband")
+            )
+            HardwareChipToggle(
+                label = "MVSEP API",
+                selected = stemState.provider == StemProvider.MVSEP,
+                onClick = { onSetProvider(StemProvider.MVSEP) },
+                accentColor = NeonCyan,
+                modifier = Modifier.testTag("stem_provider_mvsep")
+            )
+            if (!isMvsep) {
+                HardwareChipToggle(
+                    label = if (stemState.uploadUrlOnly) "UPLOAD URL ONLY: ON" else "UPLOAD URL ONLY: OFF",
+                    selected = stemState.uploadUrlOnly,
+                    onClick = { onSetUploadUrlOnly(!stemState.uploadUrlOnly) },
+                    accentColor = EmeraldSignal,
+                    modifier = Modifier.testTag("stem_upload_url_only_toggle")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Upload Payload Encoding (<= 4.2MB limit for Vercel / MVSEP)
+        Text(
+            text = "UPLOAD ENCODING (<=4.2MB MP3 / MONO CAP)",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary
+        )
         Spacer(modifier = Modifier.height(4.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            StemPreset.entries.forEach { preset ->
-                val isMatch = preset.stems == stemState.selectedStems
+            StemUploadEncoding.entries.forEach { enc ->
                 HardwareChipToggle(
-                    label = preset.label,
-                    selected = isMatch,
-                    onClick = { onApplyPreset(preset) },
-                    accentColor = if (preset == StemPreset.UNSPECIFIED_ALL) AmberHot else NeonCyan,
-                    modifier = Modifier.testTag("stem_preset_${preset.name.lowercase()}")
+                    label = enc.label,
+                    selected = stemState.uploadEncoding == enc,
+                    onClick = { onSetUploadEncoding(enc) },
+                    accentColor = AmberHot,
+                    modifier = Modifier.testTag("stem_encoding_${enc.name.lowercase()}")
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+            value = stemState.remoteAudioUrl,
+            onValueChange = { if (it.length <= 512) onSetRemoteAudioUrl(it) },
+            label = { Text("Optional Remote Audio URL (skip upload)") },
+            singleLine = true,
+            maxLines = 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 58.dp)
+                .testTag("stem_remote_url_input")
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Individual Stem Toggle Chips
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "INDIVIDUAL STEMS (EMPTY = PROMPT ALL STEMS)",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = { showSubStems = !showSubStems }) {
-                Text(if (showSubStems) "HIDE PRO SUBS" else "+ PRO SUB-STEMS", color = VioletMod)
-            }
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            DisbandStem.entries.filter { it.category == StemCategory.PRIMARY }.forEach { stem ->
-                HardwareChipToggle(
-                    label = stem.label,
-                    selected = stemState.selectedStems.contains(stem),
-                    onClick = { onToggleStem(stem) },
-                    accentColor = MagentaFx,
-                    modifier = Modifier.testTag("stem_chip_${stem.apiId}")
-                )
-            }
-        }
-
-        AnimatedVisibility(visible = showSubStems) {
+        if (!isMvsep) {
+            // Quick Preset Row
+            Text("QUICK STEM PRESETS", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Spacer(modifier = Modifier.height(4.dp))
             FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                DisbandStem.entries.filter { it.category != StemCategory.PRIMARY }.forEach { stem ->
+                StemPreset.entries.forEach { preset ->
+                    val isMatch = preset.stems == stemState.selectedStems
+                    HardwareChipToggle(
+                        label = preset.label,
+                        selected = isMatch,
+                        onClick = { onApplyPreset(preset) },
+                        accentColor = if (preset == StemPreset.UNSPECIFIED_ALL) AmberHot else NeonCyan,
+                        modifier = Modifier.testTag("stem_preset_${preset.name.lowercase()}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Individual Stem Toggle Chips
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "INDIVIDUAL STEMS (EMPTY = PROMPT ALL STEMS)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { showSubStems = !showSubStems }) {
+                    Text(if (showSubStems) "HIDE PRO SUBS" else "+ PRO SUB-STEMS", color = VioletMod)
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DisbandStem.entries.filter { it.category == StemCategory.PRIMARY }.forEach { stem ->
                     HardwareChipToggle(
                         label = stem.label,
                         selected = stemState.selectedStems.contains(stem),
                         onClick = { onToggleStem(stem) },
-                        accentColor = VioletMod,
+                        accentColor = MagentaFx,
                         modifier = Modifier.testTag("stem_chip_${stem.apiId}")
                     )
+                }
+            }
+
+            AnimatedVisibility(visible = showSubStems) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DisbandStem.entries.filter { it.category != StemCategory.PRIMARY }.forEach { stem ->
+                        HardwareChipToggle(
+                            label = stem.label,
+                            selected = stemState.selectedStems.contains(stem),
+                            onClick = { onToggleStem(stem) },
+                            accentColor = VioletMod,
+                            modifier = Modifier.testTag("stem_chip_${stem.apiId}")
+                        )
+                    }
+                }
+            }
+        } else {
+            // MVSEP Model & Format Configuration
+            Text("MVSEP SEPARATION MODEL", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Spacer(modifier = Modifier.height(4.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MvsepAlgorithm.entries.forEach { algo ->
+                    HardwareChipToggle(
+                        label = algo.label,
+                        selected = stemState.mvsepAlgorithm == algo && stemState.customMvsepSepType.isBlank(),
+                        onClick = {
+                            onSetCustomMvsepSepType("")
+                            onSetMvsepAlgorithm(algo)
+                        },
+                        accentColor = NeonCyan,
+                        modifier = Modifier.testTag("mvsep_algo_${algo.name.lowercase()}")
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = stemState.customMvsepSepType,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(4)
+                        onSetCustomMvsepSepType(digits)
+                    },
+                    label = { Text("Custom ID") },
+                    singleLine = true,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .width(104.dp)
+                        .heightIn(max = 58.dp)
+                        .testTag("mvsep_custom_septype_input")
+                )
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MvsepOutputFormat.entries.forEach { fmt ->
+                        HardwareChipToggle(
+                            label = fmt.label,
+                            selected = stemState.mvsepOutputFormat == fmt,
+                            onClick = { onSetMvsepOutputFormat(fmt) },
+                            accentColor = EmeraldSignal,
+                            modifier = Modifier.testTag("mvsep_fmt_${fmt.name.lowercase()}")
+                        )
+                    }
                 }
             }
         }
@@ -646,16 +909,16 @@ fun DisbandStemSeparationPanel(
                     Text("CANCEL (${stemState.jobStatusLabel})", color = ObsidianChassis)
                 }
             } else {
-                val btnLabel = if (stemState.selectedStems.isEmpty()) {
-                    "GET STEMS (ALL - CONFIRM)"
-                } else {
-                    "GET ${stemState.selectedStems.size} STEM(S)"
+                val btnLabel = when {
+                    isMvsep -> "GET STEMS (MVSEP)"
+                    stemState.selectedStems.isEmpty() -> "GET STEMS (ALL - CONFIRM)"
+                    else -> "GET ${stemState.selectedStems.size} STEM(S)"
                 }
                 Button(
                     onClick = onRequestSeparation,
-                    enabled = hasAudio,
+                    enabled = hasAudio || hasRemoteUrl,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (stemState.selectedStems.isEmpty()) AmberHot else MagentaFx
+                        containerColor = if (!isMvsep && stemState.selectedStems.isEmpty()) AmberHot else if (isMvsep) NeonCyan else MagentaFx
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -673,7 +936,7 @@ fun DisbandStemSeparationPanel(
             Spacer(modifier = Modifier.height(6.dp))
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth(),
-                color = MagentaFx,
+                color = if (isMvsep) NeonCyan else MagentaFx,
                 trackColor = ObsidianChassis
             )
         }
@@ -683,6 +946,8 @@ fun DisbandStemSeparationPanel(
             text = stemState.errorMessage ?: stemState.statusMessage,
             style = MaterialTheme.typography.labelSmall,
             color = if (stemState.errorMessage != null) TacCoral else TextSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("disband_status_text")
         )
 
@@ -713,7 +978,7 @@ fun DisbandStemSeparationPanel(
                             HardwareChipToggle(
                                 label = "COPY",
                                 selected = false,
-                                onClick = { copyErrorDiagnostics(errPayload) },
+                                onClick = { copyDiagnosticsText(errPayload, "Copied full error payload & headers") },
                                 accentColor = NeonCyan,
                                 modifier = Modifier.testTag("disband_error_copy_button")
                             )
@@ -746,6 +1011,73 @@ fun DisbandStemSeparationPanel(
                                 ),
                                 color = TextPrimary,
                                 modifier = Modifier.testTag("disband_error_payload_text")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fixed-height Live Stem Separation Debug Trace Panel
+        if (stemState.debugLog.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                color = ObsidianChassis,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("stem_debug_log_panel")
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "LIVE DEBUG TRACE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = NeonCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            HardwareChipToggle(
+                                label = "COPY LOG",
+                                selected = false,
+                                onClick = { copyDiagnosticsText(stemState.debugLog, "Copied live stem debug log") },
+                                accentColor = NeonCyan,
+                                modifier = Modifier.testTag("stem_debug_copy_button")
+                            )
+                            HardwareChipToggle(
+                                label = "CLEAR",
+                                selected = false,
+                                onClick = onClearDebugLog,
+                                accentColor = TacCoral,
+                                modifier = Modifier.testTag("stem_debug_clear_button")
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val dbgVScroll = rememberScrollState()
+                    val dbgHScroll = rememberScrollState()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(170.dp)
+                            .verticalScroll(dbgVScroll)
+                            .horizontalScroll(dbgHScroll)
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = stemState.debugLog,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp
+                                ),
+                                color = TextPrimary,
+                                modifier = Modifier.testTag("stem_debug_log_text")
                             )
                         }
                     }
@@ -798,7 +1130,7 @@ fun DisbandStemSeparationPanel(
                 },
                 confirmButton = {
                     Button(
-                        onClick = { copyErrorDiagnostics(errPayload) },
+                        onClick = { copyDiagnosticsText(errPayload, "Copied full error payload & headers") },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {

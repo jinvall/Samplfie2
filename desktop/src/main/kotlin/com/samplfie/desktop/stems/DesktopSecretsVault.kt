@@ -20,7 +20,10 @@ data class DesktopSecretsState(
     val hasDisbandKey: Boolean = false,
     val disbandKeySource: String = "NOT CONFIGURED",
     val disbandBaseUrl: String = DesktopSecretsVault.DEFAULT_DISBAND_BASE_URL,
-    val statusNote: String = "Configure DISBAND_API_KEY or custom API secrets"
+    val hasMvsepKey: Boolean = false,
+    val mvsepKeySource: String = "NOT CONFIGURED",
+    val mvsepBaseUrl: String = DesktopSecretsVault.DEFAULT_MVSEP_BASE_URL,
+    val statusNote: String = "Configure DISBAND_API_KEY, MVSEP_API_KEY, or custom API secrets"
 )
 
 /**
@@ -84,7 +87,7 @@ class DesktopSecretsVault(
         val local = synchronized(lock) { inMemory[cleanKey] }
         if (!local.isNullOrBlank()) return local
         val envVal = System.getenv(cleanKey)?.trim()
-        if (!envVal.isNullOrBlank() && envVal != PLACEHOLDER_KEY) return envVal
+        if (!envVal.isNullOrBlank() && envVal != PLACEHOLDER_KEY && envVal != MVSEP_PLACEHOLDER_KEY) return envVal
         return null
     }
 
@@ -93,6 +96,13 @@ class DesktopSecretsVault(
     fun resolveDisbandBaseUrl(): String {
         val custom = getSecret(KEY_DISBAND_BASE_URL)?.trim()?.trimEnd('/')
         return custom?.takeIf { it.startsWith("http") } ?: DEFAULT_DISBAND_BASE_URL
+    }
+
+    fun resolveMvsepApiKey(): String? = getSecret(KEY_MVSEP_API_KEY)?.takeIf { it.isNotBlank() }
+
+    fun resolveMvsepBaseUrl(): String {
+        val custom = getSecret(KEY_MVSEP_BASE_URL)?.trim()?.trimEnd('/')
+        return custom?.takeIf { it.startsWith("http") } ?: DEFAULT_MVSEP_BASE_URL
     }
 
     private fun saveToDiskLocked() {
@@ -113,7 +123,9 @@ class DesktopSecretsVault(
     private fun publish(note: String) {
         val list = mutableListOf<DesktopSecretEntry>()
         val envDisband = System.getenv(KEY_DISBAND_API_KEY)?.trim()?.takeIf { it.isNotBlank() && it != PLACEHOLDER_KEY }
+        val envMvsep = System.getenv(KEY_MVSEP_API_KEY)?.trim()?.takeIf { it.isNotBlank() && it != MVSEP_PLACEHOLDER_KEY }
         var vaultDisband: String?
+        var vaultMvsep: String?
         synchronized(lock) {
             val localDisband = inMemory[KEY_DISBAND_API_KEY]
             vaultDisband = localDisband
@@ -132,11 +144,30 @@ class DesktopSecretsVault(
                     isReadOnlyEnv = true
                 )
             }
+
+            val localMvsep = inMemory[KEY_MVSEP_API_KEY]
+            vaultMvsep = localMvsep
+            if (localMvsep != null) {
+                list += DesktopSecretEntry(
+                    keyName = KEY_MVSEP_API_KEY,
+                    maskedValue = maskSecret(localMvsep),
+                    sourceLabel = "Local Vault (POSIX 600)",
+                    isReadOnlyEnv = false
+                )
+            } else if (envMvsep != null) {
+                list += DesktopSecretEntry(
+                    keyName = KEY_MVSEP_API_KEY,
+                    maskedValue = maskSecret(envMvsep),
+                    sourceLabel = "Environment MVSEP_API_KEY",
+                    isReadOnlyEnv = true
+                )
+            }
+
             inMemory.forEach { (k, v) ->
-                if (k != KEY_DISBAND_API_KEY) {
+                if (k != KEY_DISBAND_API_KEY && k != KEY_MVSEP_API_KEY) {
                     list += DesktopSecretEntry(
                         keyName = k,
-                        maskedValue = if (k == KEY_DISBAND_BASE_URL) v else maskSecret(v),
+                        maskedValue = if (k == KEY_DISBAND_BASE_URL || k == KEY_MVSEP_BASE_URL) v else maskSecret(v),
                         sourceLabel = "Local Vault",
                         isReadOnlyEnv = false
                     )
@@ -149,11 +180,20 @@ class DesktopSecretsVault(
             envDisband != null -> "ENV KEY SET"
             else -> "NOT CONFIGURED"
         }
+        val activeMvsep = resolveMvsepApiKey()
+        val mvsepSrc = when {
+            vaultMvsep != null -> "VAULT TOKEN SET"
+            envMvsep != null -> "ENV TOKEN SET"
+            else -> "NOT CONFIGURED"
+        }
         _state.value = DesktopSecretsState(
             entries = list,
             hasDisbandKey = !active.isNullOrBlank(),
             disbandKeySource = src,
             disbandBaseUrl = resolveDisbandBaseUrl(),
+            hasMvsepKey = !activeMvsep.isNullOrBlank(),
+            mvsepKeySource = mvsepSrc,
+            mvsepBaseUrl = resolveMvsepBaseUrl(),
             statusNote = note
         )
     }
@@ -162,7 +202,11 @@ class DesktopSecretsVault(
         const val KEY_DISBAND_API_KEY = "DISBAND_API_KEY"
         const val KEY_DISBAND_BASE_URL = "DISBAND_BASE_URL"
         const val DEFAULT_DISBAND_BASE_URL = "https://api.disband.io/v1"
+        const val KEY_MVSEP_API_KEY = "MVSEP_API_KEY"
+        const val KEY_MVSEP_BASE_URL = "MVSEP_BASE_URL"
+        const val DEFAULT_MVSEP_BASE_URL = "https://mvsep.com/api"
         private const val PLACEHOLDER_KEY = "DISBAND_API_KEY_PLACEHOLDER"
+        private const val MVSEP_PLACEHOLDER_KEY = "MVSEP_API_KEY_PLACEHOLDER"
 
         fun sanitizeKeyName(raw: String): String =
             raw.trim().uppercase().replace(Regex("[^A-Z0-9_.-]"), "_")

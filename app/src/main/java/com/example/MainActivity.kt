@@ -425,7 +425,7 @@ fun SamplfieConsoleApp(viewModel: SamplfieViewModel) {
                     isRecording = micTelemetry.isActiveCapture,
                     hasAudio = hasAudio,
                     bpm = syncedPlayhead.bpm,
-                    hasDisbandKey = secretsState.hasDisbandKey,
+                    hasDisbandKey = secretsState.hasDisbandKey || secretsState.hasMvsepKey,
                     connectedPeerCount = connectedPeerCount,
                     isBandRecording = bandRecState.isRecording,
                     onReturnToBooth = { viewModel.selectSpoke(StudioSpoke.BOOTH) },
@@ -475,7 +475,7 @@ fun SamplfieConsoleApp(viewModel: SamplfieViewModel) {
                         onImportAudioClick = openAudioPicker,
                         onExportMp3Click = { showExportDialog = true },
                         onStreamTxClick = { viewModel.streamActiveAudioOverNetwork() },
-                        hasDisbandKey = secretsState.hasDisbandKey,
+                        hasDisbandKey = secretsState.hasDisbandKey || secretsState.hasMvsepKey,
                         masterVolume = rigConfig.masterVolume,
                         isMasterMuted = rigConfig.isMasterMuted,
                         connectedPeerCount = connectedPeerCount,
@@ -587,6 +587,14 @@ fun SamplfieConsoleApp(viewModel: SamplfieViewModel) {
                                 onSendAllStemsToTimeline = { viewModel.sendAllSeparatedStemsToTimeline() },
                                 onSendAllStemsToLooper = { viewModel.sendAllSeparatedStemsToLooper() },
                                 onExportStemWav = { viewModel.exportSeparatedStemWav(it) },
+                                onSetStemProvider = { viewModel.setStemProvider(it) },
+                                onSetStemUploadUrlOnly = { viewModel.setStemUploadUrlOnly(it) },
+                                onSetStemUploadEncoding = { viewModel.setStemUploadEncoding(it) },
+                                onSetStemRemoteAudioUrl = { viewModel.setStemRemoteAudioUrl(it) },
+                                onSetMvsepAlgorithm = { viewModel.setMvsepAlgorithm(it) },
+                                onSetMvsepOutputFormat = { viewModel.setMvsepOutputFormat(it) },
+                                onSetCustomMvsepSepType = { viewModel.setCustomMvsepSepType(it) },
+                                onClearStemDebugLog = { viewModel.clearStemDebugLog() },
                                 showWheel = !isWideStudioLayout
                             )
 

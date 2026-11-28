@@ -42,7 +42,10 @@ data class SecretsVaultState(
     val hasDisbandKey: Boolean = false,
     val disbandKeySource: String = "NOT CONFIGURED",
     val disbandBaseUrl: String = SecretsVaultRepository.DEFAULT_DISBAND_BASE_URL,
-    val statusNote: String = "Store Disband API key or custom tokens securely on device"
+    val hasMvsepKey: Boolean = false,
+    val mvsepKeySource: String = "NOT CONFIGURED",
+    val mvsepBaseUrl: String = SecretsVaultRepository.DEFAULT_MVSEP_BASE_URL,
+    val statusNote: String = "Store Disband, MVSEP, or custom tokens securely on device"
 )
 
 /**
@@ -115,6 +118,9 @@ class SecretsVaultRepository(private val context: Context) {
         if (cleanKey == KEY_DISBAND_API_KEY) {
             return resolveBuildConfigDisbandKey()
         }
+        if (cleanKey == KEY_MVSEP_API_KEY) {
+            return resolveBuildConfigMvsepKey()
+        }
         return null
     }
 
@@ -126,14 +132,28 @@ class SecretsVaultRepository(private val context: Context) {
             ?: DEFAULT_DISBAND_BASE_URL
     }
 
+    fun resolveMvsepApiKey(): String? = getSecret(KEY_MVSEP_API_KEY)?.takeIf { it.isNotBlank() }
+
+    fun resolveMvsepBaseUrl(): String {
+        val stored = synchronized(lock) { inMemoryCache[KEY_MVSEP_BASE_URL]?.first }
+        return stored?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }
+            ?: DEFAULT_MVSEP_BASE_URL
+    }
+
     private fun resolveBuildConfigDisbandKey(): String? {
         val bc = BuildConfig.DISBAND_API_KEY.trim()
         return bc.takeIf { it.isNotEmpty() && it != DISBAND_PLACEHOLDER_VALUE }
     }
 
+    private fun resolveBuildConfigMvsepKey(): String? {
+        val bc = runCatching { BuildConfig.MVSEP_API_KEY.trim() }.getOrDefault("")
+        return bc.takeIf { it.isNotEmpty() && it != MVSEP_PLACEHOLDER_VALUE }
+    }
+
     private fun publishSnapshot(note: String) {
         val list = mutableListOf<StoredSecretEntry>()
         val bcKey = resolveBuildConfigDisbandKey()
+        val bcMvsep = resolveBuildConfigMvsepKey()
         synchronized(lock) {
             val userDisband = inMemoryCache[KEY_DISBAND_API_KEY]?.first
             if (userDisband != null) {
@@ -152,11 +172,28 @@ class SecretsVaultRepository(private val context: Context) {
                 )
             }
 
+            val userMvsep = inMemoryCache[KEY_MVSEP_API_KEY]?.first
+            if (userMvsep != null) {
+                list += StoredSecretEntry(
+                    keyName = KEY_MVSEP_API_KEY,
+                    maskedValue = maskSecret(userMvsep),
+                    providerHint = "MVSEP Stem API (Vault)",
+                    isFromBuildConfig = false
+                )
+            } else if (bcMvsep != null) {
+                list += StoredSecretEntry(
+                    keyName = KEY_MVSEP_API_KEY,
+                    maskedValue = maskSecret(bcMvsep),
+                    providerHint = "MVSEP Stem API (.env Secret)",
+                    isFromBuildConfig = true
+                )
+            }
+
             inMemoryCache.forEach { (k, pair) ->
-                if (k != KEY_DISBAND_API_KEY) {
+                if (k != KEY_DISBAND_API_KEY && k != KEY_MVSEP_API_KEY) {
                     list += StoredSecretEntry(
                         keyName = k,
-                        maskedValue = if (k == KEY_DISBAND_BASE_URL) pair.first else maskSecret(pair.first),
+                        maskedValue = if (k == KEY_DISBAND_BASE_URL || k == KEY_MVSEP_BASE_URL) pair.first else maskSecret(pair.first),
                         providerHint = pair.second,
                         isFromBuildConfig = false
                     )
@@ -169,11 +206,20 @@ class SecretsVaultRepository(private val context: Context) {
             bcKey != null -> "BUILDCONFIG SECRET SET"
             else -> "NOT CONFIGURED"
         }
+        val activeMvsep = resolveMvsepApiKey()
+        val mvsepSrc = when {
+            synchronized(lock) { inMemoryCache[KEY_MVSEP_API_KEY] != null } -> "VAULT TOKEN SET"
+            bcMvsep != null -> "BUILDCONFIG TOKEN SET"
+            else -> "NOT CONFIGURED"
+        }
         _state.value = SecretsVaultState(
             entries = list,
             hasDisbandKey = !activeDisband.isNullOrBlank(),
             disbandKeySource = disbandSrc,
             disbandBaseUrl = resolveDisbandBaseUrl(),
+            hasMvsepKey = !activeMvsep.isNullOrBlank(),
+            mvsepKeySource = mvsepSrc,
+            mvsepBaseUrl = resolveMvsepBaseUrl(),
             statusNote = note
         )
     }
@@ -263,7 +309,11 @@ class SecretsVaultRepository(private val context: Context) {
         const val KEY_DISBAND_API_KEY = "DISBAND_API_KEY"
         const val KEY_DISBAND_BASE_URL = "DISBAND_BASE_URL"
         const val DEFAULT_DISBAND_BASE_URL = "https://api.disband.io/v1"
+        const val KEY_MVSEP_API_KEY = "MVSEP_API_KEY"
+        const val KEY_MVSEP_BASE_URL = "MVSEP_BASE_URL"
+        const val DEFAULT_MVSEP_BASE_URL = "https://mvsep.com/api"
         private const val DISBAND_PLACEHOLDER_VALUE = "DISBAND_API_KEY_PLACEHOLDER"
+        private const val MVSEP_PLACEHOLDER_VALUE = "MVSEP_API_KEY_PLACEHOLDER"
         private const val KEYSTORE_ALIAS = "samplfie2_secrets_aes_gcm"
         private val KEY_VAULT_BLOB = stringPreferencesKey("encrypted_vault_blob")
 
@@ -273,6 +323,8 @@ class SecretsVaultRepository(private val context: Context) {
         fun inferHint(keyName: String): String = when (sanitizeKeyName(keyName)) {
             KEY_DISBAND_API_KEY -> "Disband Stem API"
             KEY_DISBAND_BASE_URL -> "Disband Endpoint Override"
+            KEY_MVSEP_API_KEY -> "MVSEP Stem API Token"
+            KEY_MVSEP_BASE_URL -> "MVSEP Endpoint Override"
             else -> "Custom Studio Key"
         }
 

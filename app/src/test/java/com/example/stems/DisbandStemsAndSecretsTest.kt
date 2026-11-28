@@ -61,13 +61,16 @@ class DisbandStemsAndSecretsTest {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         val repo = SecretsVaultRepository(ctx)
         repo.putSecret(SecretsVaultRepository.KEY_DISBAND_API_KEY, "dbnd_live_abcdef_5678")
+        repo.putSecret(SecretsVaultRepository.KEY_MVSEP_API_KEY, "mvsep_live_token_4321")
         repo.putSecret("webhook_secret", "wh_tok_9999")
 
         assertEquals("dbnd_live_abcdef_5678", repo.resolveDisbandApiKey())
+        assertEquals("mvsep_live_token_4321", repo.resolveMvsepApiKey())
         assertEquals("wh_tok_9999", repo.getSecret("WEBHOOK_SECRET"))
         val masked = repo.state.value.entries.first { it.keyName == SecretsVaultRepository.KEY_DISBAND_API_KEY }.maskedValue
         assertFalse(masked.contains("abcdef"))
         assertTrue(masked.endsWith("5678"))
+        assertTrue(repo.state.value.hasMvsepKey)
 
         repo.removeSecret("webhook_secret")
         assertEquals(null, repo.getSecret("WEBHOOK_SECRET"))
@@ -120,7 +123,11 @@ class DisbandStemsAndSecretsTest {
             composeRule.onNodeWithTag("secrets_save_disband_button").performClick()
             composeRule.onNodeWithTag("secrets_disband_status").assertTextContains("SET")
 
-            // Point Disband Base URL at loopback server via dialog or ViewModel helper
+            composeRule.onNodeWithTag("secrets_mvsep_input").performScrollTo().performTextInput("mvsep_ui_tok_9876")
+            composeRule.onNodeWithTag("secrets_save_mvsep_button").performScrollTo().performClick()
+            composeRule.onNodeWithTag("secrets_mvsep_status").assertTextContains("SET")
+
+            // Point Disband Base URL at loopback server via ViewModel helper
             composeRule.activityRule.scenario.onActivity { act ->
                 val vmField = MainActivity::class.java.getDeclaredField("viewModel\$delegate")
                 vmField.isAccessible = true
@@ -130,7 +137,7 @@ class DisbandStemsAndSecretsTest {
             }
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("secrets_vault_dialog").assertIsDisplayed()
-            composeRule.onNodeWithTag("secrets_disband_input").assertIsDisplayed()
+            composeRule.onNodeWithTag("secrets_disband_input").performScrollTo().assertIsDisplayed()
             // Close Secrets Vault dialog
             composeRule.activityRule.scenario.onActivity { act ->
                 val vmField = MainActivity::class.java.getDeclaredField("viewModel\$delegate")
@@ -140,6 +147,12 @@ class DisbandStemsAndSecretsTest {
                 vm.setShowSecretsVault(false)
             }
             composeRule.waitForIdle()
+
+            // Verify MVSEP provider toggle switches cleanly to MVSEP controls and back to Disband
+            composeRule.onNodeWithTag("stem_provider_mvsep").performScrollTo().performClick()
+            composeRule.onNodeWithTag("mvsep_algo_bs_roformer").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("stem_provider_disband").performScrollTo().performClick()
+            composeRule.onNodeWithTag("stem_upload_url_only_toggle").performScrollTo().assertIsDisplayed()
 
             // 2) Load test oscillator audio in Booth so Separate button is enabled
             composeRule.onNodeWithTag("booth_osc_tone_button").performScrollTo().performClick()
@@ -155,7 +168,7 @@ class DisbandStemsAndSecretsTest {
             composeRule.onNodeWithTag("all_stems_confirm_dialog").assertIsDisplayed()
             assertTrue("API must not fire before user confirms All Stems", queries.isEmpty())
 
-            // Dismiss confirmation -> pick specific preset (Vocals Only) -> executes directly
+            // Dismiss confirmation -> pick specific preset (Vocals Only) -> executes directly via reserved upload_url
             composeRule.onNodeWithTag("cancel_all_stems_button").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("stem_preset_vocals_only").performScrollTo().performClick()
@@ -164,8 +177,10 @@ class DisbandStemsAndSecretsTest {
             composeRule.waitUntil(timeoutMillis = 5000) {
                 composeRule.onAllNodesWithTag("separated_stem_row_vocals").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithTag("stem_debug_log_panel").performScrollTo().assertIsDisplayed()
             assertEquals(1, queries.size)
             assertTrue(queries[0].contains("stems=vocals"))
+            assertTrue(queries[0].contains("bytes="))
             assertFalse(queries[0].contains("stems=drums"))
 
             // 4) Clear selection (unspecified -> All Stems) and CONFIRM in modal -> separates all 6 core stems
@@ -202,9 +217,18 @@ class DisbandStemsAndSecretsTest {
                 ex.requestMethod == "POST" && path == "/v1/separations" -> {
                     ex.requestBody.readBytes()
                     recordedQueries += query
-                    val b = """{"id":"sep_droid_1","status":"queued","charge":18}""".toByteArray()
+                    val b = if (query.contains("bytes=")) {
+                        """{"id":"sep_droid_1","status":"uploading","charge":18,"upload_url":"http://127.0.0.1:$port/v1/separations/upload/sep_droid_1"}""".toByteArray()
+                    } else {
+                        """{"id":"sep_droid_1","status":"queued","charge":18}""".toByteArray()
+                    }
                     ex.sendResponseHeaders(202, b.size.toLong())
                     ex.responseBody.use { it.write(b) }
+                }
+                ex.requestMethod == "PUT" && path.startsWith("/v1/separations/upload/") -> {
+                    ex.requestBody.readBytes()
+                    ex.sendResponseHeaders(200, 0)
+                    ex.responseBody.close()
                 }
                 ex.requestMethod == "GET" && path == "/v1/separations/sep_droid_1" -> {
                     val stems = recordedQueries.lastOrNull().orEmpty()

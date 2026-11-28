@@ -1,16 +1,48 @@
 package com.samplfie.desktop.stems
 
+import com.samplfie.desktop.audio.DesktopMp3Decoder
 import com.samplfie.desktop.audio.DesktopMp3Exporter
 import com.samplfie.desktop.audio.DesktopWavCodec
 import com.samplfie.desktop.model.DesktopAudioBuffer
 import com.samplfie.desktop.model.DesktopSampleFormat
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
+
+enum class DesktopStemProvider(val label: String, val badge: String) {
+    DISBAND("Disband API", "DISBAND"),
+    MVSEP("MVSEP API", "MVSEP")
+}
+
+enum class DesktopStemUploadEncoding(val label: String, val shortTag: String) {
+    AUTO_COMPACT("Auto <=4.2MB", "AUTO"),
+    MP3_STEREO("MP3 Stereo", "MP3 ST"),
+    MP3_MONO("MP3 Mono <=4.2MB", "MP3 MONO"),
+    WAV_MONO("WAV Mono", "WAV MONO")
+}
+
+enum class DesktopMvsepAlgorithm(val sepType: Int, val label: String, val addOpt1: Int? = null) {
+    BS_ROFORMER(40, "BS-Roformer (Vox/Inst)"),
+    MELBAND_ROFORMER(48, "MelBand Roformer"),
+    HTDEMUCS_4STEM(20, "Demucs4 HT (4-Stem)"),
+    HTDEMUCS_6STEM(25, "Demucs4 6-Stem"),
+    MDX23C(37, "MDX23C (Inst/Vox)"),
+    DRUMSEP(30, "DrumSep (Kit Splits)")
+}
+
+enum class DesktopMvsepOutputFormat(val apiCode: String, val label: String, val ext: String) {
+    WAV_16("1", "WAV 16-bit", "wav"),
+    MP3_320("0", "MP3 320k", "mp3")
+}
 
 enum class DesktopDisbandStem(
     val apiId: String,
@@ -57,8 +89,15 @@ data class DesktopSeparatedStem(
 )
 
 data class DesktopStemState(
+    val provider: DesktopStemProvider = DesktopStemProvider.DISBAND,
     val selectedStems: Set<DesktopDisbandStem> = emptySet(),
     val useSelectionOnly: Boolean = false,
+    val uploadUrlOnly: Boolean = true,
+    val uploadEncoding: DesktopStemUploadEncoding = DesktopStemUploadEncoding.AUTO_COMPACT,
+    val remoteAudioUrl: String = "",
+    val mvsepAlgorithm: DesktopMvsepAlgorithm = DesktopMvsepAlgorithm.HTDEMUCS_4STEM,
+    val mvsepOutputFormat: DesktopMvsepOutputFormat = DesktopMvsepOutputFormat.WAV_16,
+    val customMvsepSepType: String = "",
     val showAllStemsConfirmation: Boolean = false,
     val pendingAllStemsEstimatedCredits: Int = 0,
     val pendingAudioDurationSec: Float = 0f,
@@ -69,8 +108,10 @@ data class DesktopStemState(
     val separatedStems: List<DesktopSeparatedStem> = emptyList(),
     val errorMessage: String? = null,
     val errorPayloadDetail: String? = null,
+    val debugLog: String = "",
+    val lastLogFilePath: String? = null,
     val lastToastMessage: String? = null,
-    val statusMessage: String = "PICK SPECIFIC STEMS, OR LEAVE EMPTY TO PROMPT FOR ALL-STEMS SEPARATION"
+    val statusMessage: String = "PICK SPECIFIC STEMS OR SWITCH TO MVSEP — UPLOAD URL ONLY + <=4.2MB MONO/MP3 ACTIVE"
 ) {
     companion object {
         fun estimateAllStemsCredits(durationSec: Float): Int {
@@ -107,9 +148,10 @@ class DesktopHttpUrlTransport : DesktopDisbandHttpTransport {
     ): DesktopHttpResponse {
         val conn = (URI.create(url).toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 20_000
+            connectTimeout = 25_000
             readTimeout = readTimeoutMs
             useCaches = false
+            instanceFollowRedirects = true
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (body != null) {
                 doOutput = true
@@ -150,7 +192,8 @@ data class DesktopDisbandJobResponse(
 data class DesktopDisbandPreparedUpload(
     val bytes: ByteArray,
     val fileName: String,
-    val contentType: String
+    val contentType: String,
+    val summaryLabel: String = "${bytes.size / 1024}KB"
 )
 
 class DesktopDisbandApiException(
@@ -168,9 +211,10 @@ internal object DesktopDisbandDiagnosticsFormatter {
         requestBody: ByteArray?,
         response: DesktopHttpResponse?,
         errorSummary: String,
-        cause: Throwable? = null
+        cause: Throwable? = null,
+        title: String = "STEM API ERROR DIAGNOSTICS"
     ): String = buildString {
-        appendLine("=== DISBAND ERROR DIAGNOSTICS ===")
+        appendLine("=== $title ===")
         appendLine("STAGE: $stage")
         appendLine("SUMMARY: $errorSummary")
         appendLine()
@@ -275,6 +319,17 @@ internal object DesktopDisbandDiagnosticsFormatter {
             }.trimEnd()
         }
 
+        val previewHead = String(body.copyOfRange(0, minOf(body.size, 4096)), Charsets.UTF_8)
+        if (previewHead.startsWith("--") && previewHead.contains("Content-Disposition: form-data")) {
+            return buildString {
+                appendLine("  Type: multipart/form-data (${body.size} bytes, SHA-256=$sha256)")
+                appendLine("  Multipart header preview (first ${minOf(body.size, 1024)} bytes):")
+                appendLine(String(body.copyOfRange(0, minOf(body.size, 1024)), Charsets.UTF_8))
+                val tailLen = minOf(body.size, 160)
+                appendLine("  Tail ($tailLen bytes): ${String(body.copyOfRange(body.size - tailLen, body.size), Charsets.UTF_8)}")
+            }.trimEnd()
+        }
+
         val textCandidate = String(body, Charsets.UTF_8)
         val controlChars = textCandidate.count { it < ' ' && it != '\n' && it != '\r' && it != '\t' }
         return if (controlChars == 0) {
@@ -290,6 +345,19 @@ internal object DesktopDisbandDiagnosticsFormatter {
             }.trimEnd()
         }
     }
+
+    fun formatDebugStamp(): String =
+        SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+
+    fun redactHeadersForLog(headers: Map<String, String>): String =
+        headers.entries.joinToString(", ") { (k, v) ->
+            val safeV = if (k.equals("Authorization", ignoreCase = true) && v.length > 16) {
+                "${v.take(12)}…${v.takeLast(4)}"
+            } else {
+                v
+            }
+            "$k=$safeV"
+        }
 }
 
 class DesktopDisbandClient(
@@ -297,32 +365,120 @@ class DesktopDisbandClient(
 ) {
     companion object {
         internal const val MP3_SWITCH_WAV_BYTES = 2_500_000
-        internal const val DIRECT_POST_LIMIT_BYTES = 12_000_000
+        internal const val DIRECT_POST_LIMIT_BYTES = 4_200_000
+        internal const val MAX_UPLOAD_COMPACT_BYTES = 4_200_000
     }
 
     fun prepareUploadPayload(
         sourceBuffer: DesktopAudioBuffer,
         preferCompressedMp3: Boolean = false,
-        mp3BitrateKbps: Int = 256
+        mp3BitrateKbps: Int = 192,
+        uploadEncoding: DesktopStemUploadEncoding = DesktopStemUploadEncoding.AUTO_COMPACT,
+        maxBytes: Int = MAX_UPLOAD_COMPACT_BYTES
     ): DesktopDisbandPreparedUpload {
         val baseName = sourceBuffer.name.ifBlank { "samplfie2_mix" }
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val wavBytes = DesktopWavCodec.encodeToBytes(sourceBuffer, DesktopSampleFormat.PCM_16, dither = false)
-        if (!preferCompressedMp3 && wavBytes.size <= MP3_SWITCH_WAV_BYTES) {
-            return DesktopDisbandPreparedUpload(wavBytes, "$baseName.wav", "application/octet-stream")
+
+        val effectiveMode = when {
+            preferCompressedMp3 && uploadEncoding == DesktopStemUploadEncoding.AUTO_COMPACT -> DesktopStemUploadEncoding.MP3_STEREO
+            else -> uploadEncoding
         }
-        val tmpMp3 = File.createTempFile("samplfie2_dbnd_", ".mp3")
-        return try {
-            val enc = DesktopMp3Exporter.encodeToFile(sourceBuffer, tmpMp3, mp3BitrateKbps.coerceIn(128, 320))
-            val mp3Bytes = if (enc.isSuccess && tmpMp3.exists()) tmpMp3.readBytes() else null
-            if (mp3Bytes != null && mp3Bytes.isNotEmpty() && mp3Bytes.size < wavBytes.size) {
-                DesktopDisbandPreparedUpload(mp3Bytes, "$baseName.mp3", "audio/mpeg")
-            } else {
-                DesktopDisbandPreparedUpload(wavBytes, "$baseName.wav", "application/octet-stream")
+
+        val stereoWavBytes = DesktopWavCodec.encodeToBytes(sourceBuffer, DesktopSampleFormat.PCM_16, dither = false)
+        val monoBuf by lazy { foldToMonoBuffer(sourceBuffer) }
+        val monoWavBytes by lazy {
+            if (sourceBuffer.channels == 1) stereoWavBytes
+            else DesktopWavCodec.encodeToBytes(monoBuf, DesktopSampleFormat.PCM_16, dither = false)
+        }
+
+        if (effectiveMode == DesktopStemUploadEncoding.WAV_MONO && monoWavBytes.size <= maxBytes) {
+            return DesktopDisbandPreparedUpload(
+                bytes = monoWavBytes,
+                fileName = "${baseName}_mono.wav",
+                contentType = "application/octet-stream",
+                summaryLabel = "WAV MONO (${monoBuf.sampleRate}Hz, ${monoWavBytes.size / 1024}KB)"
+            )
+        }
+
+        if (effectiveMode == DesktopStemUploadEncoding.AUTO_COMPACT && stereoWavBytes.size <= MP3_SWITCH_WAV_BYTES) {
+            return DesktopDisbandPreparedUpload(
+                bytes = stereoWavBytes,
+                fileName = "$baseName.wav",
+                contentType = "application/octet-stream",
+                summaryLabel = "WAV ${sourceBuffer.channels}ch (${stereoWavBytes.size / 1024}KB)"
+            )
+        }
+
+        val candidates = when (effectiveMode) {
+            DesktopStemUploadEncoding.MP3_MONO, DesktopStemUploadEncoding.WAV_MONO -> listOf(
+                true to mp3BitrateKbps.coerceIn(96, 192),
+                true to 128,
+                true to 96,
+                true to 64
+            ).distinct()
+            DesktopStemUploadEncoding.MP3_STEREO -> listOf(
+                false to mp3BitrateKbps.coerceIn(128, 256),
+                false to 128,
+                true to 128,
+                true to 96,
+                true to 64
+            ).distinct()
+            DesktopStemUploadEncoding.AUTO_COMPACT -> listOf(
+                false to 192,
+                false to 128,
+                true to 128,
+                true to 96,
+                true to 64
+            ).distinct()
+        }
+
+        var smallest: DesktopDisbandPreparedUpload? = null
+        for ((useMono, kbps) in candidates) {
+            val buf = if (useMono) monoBuf else sourceBuffer
+            val tmpMp3 = File.createTempFile("samplfie2_dbnd_", ".mp3")
+            try {
+                val enc = DesktopMp3Exporter.encodeToFile(buf, tmpMp3, kbps)
+                val mp3Bytes = if (enc.isSuccess && tmpMp3.exists()) tmpMp3.readBytes() else null
+                if (mp3Bytes != null && mp3Bytes.isNotEmpty()) {
+                    val suffix = if (useMono) "_mono" else ""
+                    val cand = DesktopDisbandPreparedUpload(
+                        bytes = mp3Bytes,
+                        fileName = "${baseName}${suffix}.mp3",
+                        contentType = "audio/mpeg",
+                        summaryLabel = "MP3 ${if (useMono) "MONO" else "${buf.channels}ch"} ${kbps}kbps (${mp3Bytes.size / 1024}KB)"
+                    )
+                    if (smallest == null || cand.bytes.size < smallest.bytes.size) smallest = cand
+                    if (cand.bytes.size <= maxBytes) return cand
+                }
+            } finally {
+                tmpMp3.delete()
             }
-        } finally {
-            tmpMp3.delete()
         }
+
+        if (smallest != null) return smallest
+        val fallbackWav = if (effectiveMode == DesktopStemUploadEncoding.MP3_MONO || stereoWavBytes.size > maxBytes) monoWavBytes else stereoWavBytes
+        val fallbackName = if (fallbackWav === monoWavBytes) "${baseName}_mono.wav" else "$baseName.wav"
+        return DesktopDisbandPreparedUpload(
+            bytes = fallbackWav,
+            fileName = fallbackName,
+            contentType = "application/octet-stream",
+            summaryLabel = "WAV FALLBACK (${fallbackWav.size / 1024}KB)"
+        )
+    }
+
+    internal fun foldToMonoBuffer(src: DesktopAudioBuffer): DesktopAudioBuffer {
+        if (src.channels <= 1) return src
+        val ch = src.channels
+        val frames = src.frameCount
+        val out = FloatArray(frames)
+        val inv = 1f / ch.toFloat()
+        for (f in 0 until frames) {
+            var sum = 0f
+            val base = f * ch
+            for (c in 0 until ch) sum += src.samples[base + c]
+            out[f] = (sum * inv).coerceIn(-1f, 1f)
+        }
+        return src.copy(samples = out, channels = 1)
     }
 
     fun submitSeparation(
@@ -332,7 +488,8 @@ class DesktopDisbandClient(
         audioBytes: ByteArray,
         fileName: String,
         format: String = "wav",
-        contentType: String = "application/octet-stream"
+        contentType: String = "application/octet-stream",
+        onDebugLog: (String) -> Unit = {}
     ): DesktopDisbandJobResponse {
         require(stems.isNotEmpty()) { "At least one stem ID must be specified" }
         val cleanBase = baseUrl.trim().trimEnd('/')
@@ -345,15 +502,37 @@ class DesktopDisbandClient(
             "Content-Type" to contentType,
             "Accept" to "application/json"
         )
-        val resp = executeWithDiagnostics(
-            stage = "SUBMIT_SEPARATION",
-            method = "POST",
-            url = url,
-            headers = reqHeaders,
-            body = audioBytes,
-            readTimeoutMs = 90_000
-        )
+        emitLog(onDebugLog, "HTTP -> POST $url (body=${audioBytes.size}B, headers=[${DesktopDisbandDiagnosticsFormatter.redactHeadersForLog(reqHeaders)}])")
+        val t0 = System.currentTimeMillis()
+        val resp = executeWithDiagnostics("SUBMIT_SEPARATION", "POST", url, reqHeaders, audioBytes, 90_000)
+        emitLog(onDebugLog, "HTTP <- ${resp.statusCode} ${resp.statusMessage} (${System.currentTimeMillis() - t0}ms): ${String(resp.body, Charsets.UTF_8).take(400)}")
         return parseJobOrThrow("SUBMIT_SEPARATION", "POST", url, reqHeaders, audioBytes, resp, stems, format, cleanBase)
+    }
+
+    fun submitRemoteUrlSeparation(
+        baseUrl: String,
+        apiKey: String,
+        stems: List<String>,
+        remoteAudioUrl: String,
+        fileName: String,
+        format: String = "wav",
+        onDebugLog: (String) -> Unit = {}
+    ): DesktopDisbandJobResponse {
+        require(stems.isNotEmpty()) { "At least one stem ID must be specified" }
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val query = (stems.map { "stems=${urlEncode(it)}" } +
+            listOf("formats=${urlEncode(format)}", "name=${urlEncode(fileName)}", "url=${urlEncode(remoteAudioUrl.trim())}"))
+            .joinToString("&")
+        val url = "$cleanBase/separations?$query"
+        val reqHeaders = linkedMapOf(
+            "Authorization" to "Bearer $apiKey",
+            "Accept" to "application/json"
+        )
+        emitLog(onDebugLog, "HTTP -> POST $url (REMOTE URL ONLY)")
+        val t0 = System.currentTimeMillis()
+        val resp = executeWithDiagnostics("SUBMIT_REMOTE_URL", "POST", url, reqHeaders, null, 60_000)
+        emitLog(onDebugLog, "HTTP <- ${resp.statusCode} ${resp.statusMessage} (${System.currentTimeMillis() - t0}ms): ${String(resp.body, Charsets.UTF_8).take(400)}")
+        return parseJobOrThrow("SUBMIT_REMOTE_URL", "POST", url, reqHeaders, null, resp, stems, format, cleanBase)
     }
 
     fun reserveSeparationUpload(
@@ -362,7 +541,8 @@ class DesktopDisbandClient(
         stems: List<String>,
         byteSize: Int,
         fileName: String,
-        format: String = "wav"
+        format: String = "wav",
+        onDebugLog: (String) -> Unit = {}
     ): DesktopDisbandJobResponse {
         require(stems.isNotEmpty()) { "At least one stem ID must be specified" }
         val cleanBase = baseUrl.trim().trimEnd('/')
@@ -374,31 +554,24 @@ class DesktopDisbandClient(
             "Authorization" to "Bearer $apiKey",
             "Accept" to "application/json"
         )
-        val resp = executeWithDiagnostics(
-            stage = "RESERVE_UPLOAD",
-            method = "POST",
-            url = url,
-            headers = reqHeaders,
-            body = null,
-            readTimeoutMs = 45_000
-        )
+        emitLog(onDebugLog, "HTTP -> POST $url (RESERVE UPLOAD URL ONLY, bytes=$byteSize, body=0)")
+        val t0 = System.currentTimeMillis()
+        val resp = executeWithDiagnostics("RESERVE_UPLOAD", "POST", url, reqHeaders, null, 45_000)
+        emitLog(onDebugLog, "HTTP <- ${resp.statusCode} ${resp.statusMessage} (${System.currentTimeMillis() - t0}ms): ${String(resp.body, Charsets.UTF_8).take(500)}")
         return parseJobOrThrow("RESERVE_UPLOAD", "POST", url, reqHeaders, null, resp, stems, format, cleanBase)
     }
 
     fun uploadToReservedUrl(
         uploadUrl: String,
         audioBytes: ByteArray,
-        contentType: String = "application/octet-stream"
+        contentType: String = "application/octet-stream",
+        onDebugLog: (String) -> Unit = {}
     ) {
         val reqHeaders = linkedMapOf("Content-Type" to contentType)
-        val resp = executeWithDiagnostics(
-            stage = "PUT_RESERVED_UPLOAD",
-            method = "PUT",
-            url = uploadUrl,
-            headers = reqHeaders,
-            body = audioBytes,
-            readTimeoutMs = 120_000
-        )
+        emitLog(onDebugLog, "HTTP -> PUT $uploadUrl (${audioBytes.size}B, Content-Type=$contentType)")
+        val t0 = System.currentTimeMillis()
+        val resp = executeWithDiagnostics("PUT_RESERVED_UPLOAD", "PUT", uploadUrl, reqHeaders, audioBytes, 120_000)
+        emitLog(onDebugLog, "HTTP <- ${resp.statusCode} ${resp.statusMessage} PUT in ${System.currentTimeMillis() - t0}ms")
         if (resp.statusCode !in 200..299) {
             val fullBody = String(resp.body, Charsets.UTF_8)
             val summary = "Reserved upload PUT failed (HTTP ${resp.statusCode}): ${fullBody.ifBlank { resp.statusMessage }}"
@@ -421,7 +594,8 @@ class DesktopDisbandClient(
         jobId: String,
         waitSeconds: Int = 20,
         expectedStems: List<String> = emptyList(),
-        format: String = "wav"
+        format: String = "wav",
+        onDebugLog: (String) -> Unit = {}
     ): DesktopDisbandJobResponse {
         val cleanBase = baseUrl.trim().trimEnd('/')
         val url = "$cleanBase/separations/${urlEncode(jobId)}"
@@ -430,15 +604,52 @@ class DesktopDisbandClient(
             "Accept" to "application/json"
         )
         if (waitSeconds > 0) reqHeaders["Prefer"] = "wait=$waitSeconds"
-        val resp = executeWithDiagnostics(
-            stage = "POLL_STATUS",
-            method = "GET",
-            url = url,
-            headers = reqHeaders,
-            body = null,
-            readTimeoutMs = ((waitSeconds + 15) * 1000).coerceAtLeast(25_000)
-        )
-        return parseJobOrThrow("POLL_STATUS", "GET", url, reqHeaders, null, resp, expectedStems, format, cleanBase)
+        val timeoutMs = ((waitSeconds + 15) * 1000).coerceAtLeast(25_000)
+
+        var lastResp: DesktopHttpResponse? = null
+        var lastErr: Throwable? = null
+        for (retry in 0 until 3) {
+            val t0 = System.currentTimeMillis()
+            try {
+                val resp = transport.request("GET", url, reqHeaders, null, timeoutMs)
+                if (resp.statusCode in setOf(429, 502, 503, 504) && retry < 2) {
+                    emitLog(onDebugLog, "POLL transient HTTP ${resp.statusCode} -> retry ${retry + 1}/2")
+                    Thread.sleep(900L * (retry + 1))
+                    lastResp = resp
+                    continue
+                }
+                emitLog(onDebugLog, "POLL <- HTTP ${resp.statusCode} (${System.currentTimeMillis() - t0}ms): ${String(resp.body, Charsets.UTF_8).take(320)}")
+                return parseJobOrThrow("POLL_STATUS", "GET", url, reqHeaders, null, resp, expectedStems, format, cleanBase)
+            } catch (ie: InterruptedException) {
+                throw ie
+            } catch (ex: DesktopDisbandApiException) {
+                throw ex
+            } catch (t: Throwable) {
+                lastErr = t
+                if ((t is SocketTimeoutException || t is IOException) && retry < 2) {
+                    emitLog(onDebugLog, "POLL transient transport (${t.message}) -> retry ${retry + 1}/2")
+                    Thread.sleep(900L * (retry + 1))
+                    continue
+                }
+                val summary = "Transport error at POLL_STATUS: ${t.message ?: t::class.java.simpleName}"
+                val diag = DesktopDisbandDiagnosticsFormatter.formatHttpExchange(
+                    stage = "POLL_STATUS",
+                    method = "GET",
+                    url = url,
+                    requestHeaders = reqHeaders,
+                    requestBody = null,
+                    response = lastResp,
+                    errorSummary = summary,
+                    cause = t
+                )
+                throw DesktopDisbandApiException(-1, summary, diag)
+            }
+        }
+        val resp = lastResp
+        if (resp != null) {
+            return parseJobOrThrow("POLL_STATUS", "GET", url, reqHeaders, null, resp, expectedStems, format, cleanBase)
+        }
+        throw DesktopDisbandApiException(-1, "Polling failed: ${lastErr?.message}", lastErr?.stackTraceToString().orEmpty())
     }
 
     fun downloadStemAudio(
@@ -447,20 +658,21 @@ class DesktopDisbandClient(
         jobId: String,
         stemId: String,
         format: String = "wav",
-        explicitUrl: String? = null
+        explicitUrl: String? = null,
+        onDebugLog: (String) -> Unit = {}
     ): ByteArray {
         val cleanBase = baseUrl.trim().trimEnd('/')
         val target = explicitUrl?.takeIf { it.startsWith("http") }
             ?: "$cleanBase/separations/${urlEncode(jobId)}/stems/${urlEncode(stemId)}/${urlEncode(format)}"
-        val reqHeaders = linkedMapOf("Authorization" to "Bearer $apiKey")
-        val resp = executeWithDiagnostics(
-            stage = "DOWNLOAD_STEM ($stemId)",
-            method = "GET",
-            url = target,
-            headers = reqHeaders,
-            body = null,
-            readTimeoutMs = 65_000
-        )
+        val reqHeaders = if (explicitUrl != null && !target.startsWith(cleanBase)) {
+            linkedMapOf("Accept" to "*/*")
+        } else {
+            linkedMapOf("Authorization" to "Bearer $apiKey")
+        }
+        emitLog(onDebugLog, "HTTP -> GET $target (stem=$stemId)")
+        val t0 = System.currentTimeMillis()
+        val resp = executeWithDiagnostics("DOWNLOAD_STEM ($stemId)", "GET", target, reqHeaders, null, 90_000)
+        emitLog(onDebugLog, "HTTP <- ${resp.statusCode} stem '$stemId' (${resp.body.size}B in ${System.currentTimeMillis() - t0}ms)")
         if (resp.statusCode !in 200..299) {
             val fullBody = String(resp.body, Charsets.UTF_8)
             val summary = "Stem download ($stemId) failed (HTTP ${resp.statusCode}): ${fullBody.ifBlank { resp.statusMessage }}"
@@ -485,37 +697,59 @@ class DesktopDisbandClient(
         sourceBuffer: DesktopAudioBuffer,
         maxPollAttempts: Int = 45,
         waitPerPollSec: Int = 20,
+        uploadUrlOnly: Boolean = false,
+        uploadEncoding: DesktopStemUploadEncoding = DesktopStemUploadEncoding.AUTO_COMPACT,
+        remoteAudioUrl: String = "",
         isCancelled: () -> Boolean = { false },
+        onDebugLog: (String) -> Unit = {},
         onStatus: (jobId: String?, status: String, charge: Int?) -> Unit = { _, _, _ -> }
     ): Pair<DesktopDisbandJobResponse, List<DesktopSeparatedStem>> {
         if (isCancelled()) throw InterruptedException("Stem separation cancelled")
-        val prepared = prepareUploadPayload(sourceBuffer)
         val stemIds = stems.map { it.apiId }
+        val cleanRemoteUrl = remoteAudioUrl.trim()
 
-        var job = if (prepared.bytes.size > DIRECT_POST_LIMIT_BYTES) {
-            submitViaReservedUpload(baseUrl, apiKey, stemIds, prepared, onStatus)
+        var job = if (cleanRemoteUrl.startsWith("http://") || cleanRemoteUrl.startsWith("https://")) {
+            emitLog(onDebugLog, "MODE=REMOTE_URL ($cleanRemoteUrl) stems=$stemIds")
+            onStatus(null, "SUBMITTING REMOTE AUDIO URL", null)
+            submitRemoteUrlSeparation(baseUrl, apiKey, stemIds, cleanRemoteUrl, sourceBuffer.name.ifBlank { "remote_audio" }, "wav", onDebugLog)
         } else {
-            onStatus(null, "UPLOADING ${prepared.bytes.size / 1024}KB (${prepared.fileName.substringAfterLast('.').uppercase()})", null)
-            try {
-                submitSeparation(baseUrl, apiKey, stemIds, prepared.bytes, prepared.fileName, "wav", prepared.contentType)
-            } catch (ex: DesktopDisbandApiException) {
-                if (ex.httpCode != 413) throw ex
-                val compact = if (!prepared.fileName.endsWith(".mp3", ignoreCase = true) || prepared.bytes.size > 4_000_000) {
-                    prepareUploadPayload(sourceBuffer, preferCompressedMp3 = true, mp3BitrateKbps = 128)
-                } else {
-                    prepared
+            val prepared = prepareUploadPayload(
+                sourceBuffer = sourceBuffer,
+                preferCompressedMp3 = uploadEncoding == DesktopStemUploadEncoding.MP3_STEREO || uploadEncoding == DesktopStemUploadEncoding.MP3_MONO,
+                uploadEncoding = uploadEncoding
+            )
+            emitLog(
+                onDebugLog,
+                "PREPARED PAYLOAD: ${prepared.summaryLabel}, file=${prepared.fileName}, bytes=${prepared.bytes.size}, mode=${if (uploadUrlOnly) "UPLOAD_URL_ONLY" else "DIRECT_OR_FALLBACK"}"
+            )
+            if (uploadUrlOnly || prepared.bytes.size > DIRECT_POST_LIMIT_BYTES) {
+                submitViaReservedUpload(baseUrl, apiKey, stemIds, prepared, onStatus, onDebugLog = onDebugLog)
+            } else {
+                onStatus(null, "UPLOADING ${prepared.bytes.size / 1024}KB (${prepared.fileName.substringAfterLast('.').uppercase()})", null)
+                try {
+                    submitSeparation(baseUrl, apiKey, stemIds, prepared.bytes, prepared.fileName, "wav", prepared.contentType, onDebugLog)
+                } catch (ex: DesktopDisbandApiException) {
+                    if (ex.httpCode != 413) throw ex
+                    emitLog(onDebugLog, "HTTP 413 on direct POST -> compacting to MONO/MP3 <=4.2MB and switching to Reserved Upload URL")
+                    val compact = if (prepared.bytes.size > 3_500_000 || !prepared.fileName.endsWith(".mp3", ignoreCase = true)) {
+                        prepareUploadPayload(sourceBuffer, preferCompressedMp3 = true, mp3BitrateKbps = 128, uploadEncoding = DesktopStemUploadEncoding.MP3_MONO)
+                    } else {
+                        prepared
+                    }
+                    submitViaReservedUpload(baseUrl, apiKey, stemIds, compact, onStatus, prior413Exception = ex, onDebugLog = onDebugLog)
                 }
-                submitViaReservedUpload(baseUrl, apiKey, stemIds, compact, onStatus, prior413Exception = ex)
             }
         }
         onStatus(job.id, job.status.uppercase(), job.charge)
+        emitLog(onDebugLog, "JOB ACCEPTED id=${job.id}, initialStatus=${job.status}, charge=${job.charge}")
 
         var polls = 0
         while (!isTerminal(job.status) && polls < maxPollAttempts) {
             if (isCancelled()) throw InterruptedException("Stem separation cancelled")
             polls++
+            emitLog(onDebugLog, "Polling Disband job=${job.id} (attempt $polls/$maxPollAttempts, status=${job.status})")
             val t0 = System.currentTimeMillis()
-            job = pollSeparationStatus(baseUrl, apiKey, job.id, waitPerPollSec, stemIds, "wav")
+            job = pollSeparationStatus(baseUrl, apiKey, job.id, waitPerPollSec, stemIds, "wav", onDebugLog)
             onStatus(job.id, job.status.uppercase(), job.charge)
             val elapsed = System.currentTimeMillis() - t0
             if (!isTerminal(job.status) && elapsed < 500L) {
@@ -528,12 +762,14 @@ class DesktopDisbandClient(
             }
         }
         if (isCancelled()) throw InterruptedException("Stem separation cancelled")
-        if (job.status.equals("failed", true) || job.status.equals("error", true)) {
+        if (isFailureStatus(job.status)) {
             val summary = job.error ?: "Disband job ${job.id} failed (${job.status})"
+            emitLog(onDebugLog, "ERROR terminal status=${job.status}: $summary")
             throw DesktopDisbandApiException(500, summary, job.rawDiagnostics ?: summary)
         }
-        if (!job.status.equals("ready", true) && !job.status.equals("completed", true)) {
+        if (!isSuccessStatus(job.status)) {
             val summary = "Disband job ${job.id} timed out (${job.status})"
+            emitLog(onDebugLog, "TIMEOUT status=${job.status}")
             throw DesktopDisbandApiException(504, summary, job.rawDiagnostics ?: summary)
         }
 
@@ -545,26 +781,60 @@ class DesktopDisbandClient(
         for (ref in refs) {
             if (isCancelled()) throw InterruptedException("Stem separation cancelled")
             onStatus(job.id, "DOWNLOADING ${ref.stemId.uppercase()}", charge)
-            val bytes = downloadStemAudio(baseUrl, apiKey, job.id, ref.stemId, ref.format, ref.url)
-            val buf = runCatching {
-                DesktopWavCodec.readWav(bytes, name = "${sourceBuffer.name}_${ref.stemId}")
-            }.getOrElse { decodeErr ->
-                val summary = "Decoded WAV error for stem '${ref.stemId}': ${decodeErr.message}"
-                val textBody = String(bytes.copyOfRange(0, minOf(bytes.size, 8192)), Charsets.UTF_8)
-                val diag = buildString {
-                    appendLine("=== DISBAND STEM WAV DECODE ERROR ===")
-                    appendLine("STEM: ${ref.stemId} (${bytes.size} bytes)")
-                    appendLine("ERROR: ${decodeErr::class.java.name}: ${decodeErr.message}")
-                    appendLine("RAW BYTES AS UTF-8 (first ${minOf(bytes.size, 8192)} bytes):")
-                    appendLine(textBody)
-                }
-                throw DesktopDisbandApiException(500, summary, diag)
-            }
+            val bytes = downloadStemAudio(baseUrl, apiKey, job.id, ref.stemId, ref.format, ref.url, onDebugLog)
+            val buf = decodeDownloadedStemAudio(bytes, ref.stemId, ref.format, sourceBuffer.name, onDebugLog)
             val displayLabel = DesktopDisbandStem.entries.firstOrNull { it.apiId == ref.stemId }?.label
                 ?: ref.stemId.replace('_', ' ').uppercase()
             out += DesktopSeparatedStem(ref.stemId, displayLabel, ref.format, buf, bytes.size, charge)
         }
+        emitLog(onDebugLog, "COMPLETE: Decoded ${out.size} stem(s)")
         return job to out
+    }
+
+    internal fun decodeDownloadedStemAudio(
+        bytes: ByteArray,
+        stemId: String,
+        formatHint: String,
+        baseName: String,
+        onDebugLog: (String) -> Unit = {}
+    ): DesktopAudioBuffer {
+        val trackName = "${baseName.ifBlank { "stem" }}_$stemId"
+        val isWavHeader = bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()
+        if (isWavHeader) {
+            val wavRes = runCatching { DesktopWavCodec.readWav(bytes, name = trackName) }
+            if (wavRes.isSuccess) {
+                val buf = wavRes.getOrThrow()
+                emitLog(onDebugLog, "DECODED WAV stem '$stemId': ${buf.sampleRate}Hz ${buf.channels}ch ${"%.2f".format(buf.durationSeconds)}s")
+                return buf
+            }
+        }
+        if (DesktopMp3Decoder.isLikelyMp3(bytes, "$stemId.$formatHint") || formatHint.equals("mp3", ignoreCase = true)) {
+            val mp3Res = DesktopMp3Decoder.decodeMp3Bytes(bytes, trackName)
+            if (mp3Res.isSuccess) {
+                val buf = mp3Res.getOrThrow()
+                emitLog(onDebugLog, "DECODED MP3 stem '$stemId': ${buf.sampleRate}Hz ${buf.channels}ch ${"%.2f".format(buf.durationSeconds)}s")
+                return buf
+            }
+        }
+        return runCatching {
+            DesktopWavCodec.readWav(bytes, name = trackName)
+        }.getOrElse { wavErr ->
+            val mp3Fallback = DesktopMp3Decoder.decodeMp3Bytes(bytes, trackName)
+            if (mp3Fallback.isSuccess) return mp3Fallback.getOrThrow()
+            val summary = "Decoded audio error for stem '$stemId': ${wavErr.message}"
+            val textBody = String(bytes.copyOfRange(0, minOf(bytes.size, 8192)), Charsets.UTF_8)
+            val diag = buildString {
+                appendLine("=== STEM AUDIO DECODE ERROR ===")
+                appendLine("STEM: $stemId (format=$formatHint, ${bytes.size} bytes)")
+                appendLine("WAV ERROR: ${wavErr::class.java.name}: ${wavErr.message}")
+                appendLine("MP3 ERROR: ${mp3Fallback.exceptionOrNull()?.message ?: "N/A"}")
+                appendLine("RAW BYTES AS UTF-8 (first ${minOf(bytes.size, 8192)} bytes):")
+                appendLine(textBody)
+            }
+            throw DesktopDisbandApiException(500, summary, diag)
+        }
     }
 
     private fun submitViaReservedUpload(
@@ -573,11 +843,12 @@ class DesktopDisbandClient(
         stemIds: List<String>,
         payload: DesktopDisbandPreparedUpload,
         onStatus: (jobId: String?, status: String, charge: Int?) -> Unit,
-        prior413Exception: DesktopDisbandApiException? = null
+        prior413Exception: DesktopDisbandApiException? = null,
+        onDebugLog: (String) -> Unit = {}
     ): DesktopDisbandJobResponse {
-        onStatus(null, "RESERVING UPLOAD (${payload.bytes.size / 1024}KB)", null)
+        onStatus(null, "RESERVING UPLOAD URL (${payload.bytes.size / 1024}KB)", null)
         val reserved = try {
-            reserveSeparationUpload(baseUrl, apiKey, stemIds, payload.bytes.size, payload.fileName, "wav")
+            reserveSeparationUpload(baseUrl, apiKey, stemIds, payload.bytes.size, payload.fileName, "wav", onDebugLog)
         } catch (reserveErr: DesktopDisbandApiException) {
             if (prior413Exception != null) {
                 val combined = buildString {
@@ -593,6 +864,7 @@ class DesktopDisbandClient(
         val uploadUrl = reserved.uploadUrl?.takeIf { it.startsWith("http") }
         if (uploadUrl == null) {
             if (reserved.id.isNotBlank() && reserved.status.isNotBlank() && !reserved.status.equals("uploading", ignoreCase = true)) {
+                emitLog(onDebugLog, "Reserve returned immediate job id=${reserved.id} status=${reserved.status}")
                 return reserved
             }
             if (prior413Exception != null) throw prior413Exception
@@ -600,7 +872,7 @@ class DesktopDisbandClient(
             throw DesktopDisbandApiException(500, msg, reserved.rawDiagnostics ?: msg)
         }
         onStatus(reserved.id, "PUT ${payload.bytes.size / 1024}KB -> UPLOAD URL", reserved.charge)
-        uploadToReservedUrl(uploadUrl, payload.bytes, payload.contentType)
+        uploadToReservedUrl(uploadUrl, payload.bytes, payload.contentType, onDebugLog)
         return reserved
     }
 
@@ -633,10 +905,17 @@ class DesktopDisbandClient(
         }
     }
 
-    private fun isTerminal(s: String): Boolean {
-        val l = s.lowercase()
-        return l == "ready" || l == "completed" || l == "failed" || l == "error"
+    private fun isSuccessStatus(s: String): Boolean = when (s.lowercase()) {
+        "ready", "completed", "done", "finished", "succeeded" -> true
+        else -> false
     }
+
+    private fun isFailureStatus(s: String): Boolean = when (s.lowercase()) {
+        "failed", "error", "cancelled", "rejected" -> true
+        else -> false
+    }
+
+    private fun isTerminal(s: String): Boolean = isSuccessStatus(s) || isFailureStatus(s)
 
     private fun parseJobOrThrow(
         stage: String,
@@ -658,7 +937,7 @@ class DesktopDisbandClient(
             val hint = when (resp.statusCode) {
                 401, 403 -> "Unauthorized — check DISBAND_API_KEY in Keys & Secrets"
                 402 -> "Insufficient Disband credits"
-                413 -> "Request Too Large (${reqBody?.size?.div(1024) ?: 0}KB) — enable Selection Only or check Disband tier limit"
+                413 -> "Request Too Large (${reqBody?.size?.div(1024) ?: 0}KB) — enable Upload URL Only, Mono/MP3, or Selection Only"
                 else -> "Disband API error (${resp.statusCode})"
             }
             val summary = "$hint: $msg"
@@ -673,7 +952,7 @@ class DesktopDisbandClient(
             )
             throw DesktopDisbandApiException(resp.statusCode, summary, diag)
         }
-        val json = runCatching { DesktopMiniJson.parseObject(text) }.getOrElse { parseErr ->
+        val rawJson = runCatching { DesktopMiniJson.parseObject(text) }.getOrElse { parseErr ->
             val summary = "Invalid JSON from Disband (${resp.statusCode}): ${parseErr.message}"
             val diag = DesktopDisbandDiagnosticsFormatter.formatHttpExchange(
                 stage = "$stage (JSON_PARSE)",
@@ -687,12 +966,17 @@ class DesktopDisbandClient(
             )
             throw DesktopDisbandApiException(resp.statusCode, summary, diag)
         }
-        val id = (json["id"] as? String).orEmpty()
+        @Suppress("UNCHECKED_CAST")
+        val json = ((rawJson["data"] as? Map<String, Any?>)
+            ?: (rawJson["job"] as? Map<String, Any?>)
+            ?: rawJson)
+
+        val id = (json["id"] as? String) ?: (rawJson["id"] as? String) ?: ""
         val status = (json["status"] as? String).orEmpty().ifBlank { "queued" }
         val charge = (json["charge"] as? Number)?.toInt()
         val duration = (json["duration"] as? Number)?.toFloat()
-        val error = json["error"] as? String
-        val uploadUrl = json["upload_url"] as? String
+        val error = (json["error"] as? String) ?: (rawJson["error"] as? String)
+        val uploadUrl = (json["upload_url"] as? String) ?: (json["uploadUrl"] as? String)
 
         val rawDiag = DesktopDisbandDiagnosticsFormatter.formatHttpExchange(
             stage = "$stage (STATUS=$status)",
@@ -717,7 +1001,7 @@ class DesktopDisbandClient(
                 val bytes = (fmtObj?.get("bytes") as? Number)?.toInt() ?: 0
                 refs += DesktopDisbandStemRef(stemId, fmtKey, urlRef, bytes)
             }
-        } else if (status.equals("ready", true) || status.equals("completed", true)) {
+        } else if (isSuccessStatus(status)) {
             requestedStems.forEach { stemId ->
                 refs += DesktopDisbandStemRef(stemId, format, "$baseUrl/separations/${urlEncode(id)}/stems/${urlEncode(stemId)}/${urlEncode(format)}", 0)
             }
@@ -725,10 +1009,14 @@ class DesktopDisbandClient(
         return DesktopDisbandJobResponse(id, status, charge, duration, error, refs, uploadUrl, rawDiag)
     }
 
+    private fun emitLog(onDebugLog: (String) -> Unit, msg: String) {
+        onDebugLog("[${DesktopDisbandDiagnosticsFormatter.formatDebugStamp()}] [DISBAND] $msg")
+    }
+
     private fun urlEncode(v: String): String = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
 }
 
-private object DesktopMiniJson {
+internal object DesktopMiniJson {
     fun parseObject(src: String): Map<String, Any?> {
         val p = Parser(src)
         p.skipWs()

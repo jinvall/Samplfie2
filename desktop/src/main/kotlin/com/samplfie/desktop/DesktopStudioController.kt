@@ -52,10 +52,16 @@ import com.samplfie.desktop.stems.DesktopDisbandApiException
 import com.samplfie.desktop.stems.DesktopDisbandClient
 import com.samplfie.desktop.stems.DesktopDisbandHttpTransport
 import com.samplfie.desktop.stems.DesktopDisbandStem
+import com.samplfie.desktop.stems.DesktopMvsepAlgorithm
+import com.samplfie.desktop.stems.DesktopMvsepClient
+import com.samplfie.desktop.stems.DesktopMvsepOutputFormat
 import com.samplfie.desktop.stems.DesktopSecretsState
 import com.samplfie.desktop.stems.DesktopSecretsVault
+import com.samplfie.desktop.stems.DesktopStemLogger
 import com.samplfie.desktop.stems.DesktopStemPreset
+import com.samplfie.desktop.stems.DesktopStemProvider
 import com.samplfie.desktop.stems.DesktopStemState
+import com.samplfie.desktop.stems.DesktopStemUploadEncoding
 import com.samplfie.desktop.drums.BeaterSide
 import com.samplfie.desktop.drums.CustomDrumKitState
 import com.samplfie.desktop.drums.DesktopDrumKitManager
@@ -85,6 +91,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class DesktopStudioUiState(
     val station: DesktopStation = DesktopStation.EDITOR,
@@ -135,8 +142,11 @@ class DesktopStudioController {
     val defaultExportDir: File = File(System.getProperty("user.home"), "Music/Samplfie2").apply { mkdirs() }
     val secretsVault = DesktopSecretsVault()
     val pluginRepo = DesktopPluginRepository()
+    val stemLogger = DesktopStemLogger()
     @Volatile
     private var disbandClient = DesktopDisbandClient()
+    @Volatile
+    private var mvsepClient = DesktopMvsepClient()
 
     private val _uiState = MutableStateFlow(DesktopStudioUiState())
     val uiState: StateFlow<DesktopStudioUiState> = _uiState.asStateFlow()
@@ -1266,10 +1276,114 @@ class DesktopStudioController {
         netNode.transmitBuffer(buf, _uiState.value.rigConfig)
     }
 
-    // --- SECRETS VAULT & DISBAND STEMS ---
+    // --- SECRETS VAULT, LOGGING, DISBAND & MVSEP STEMS ---
 
     internal fun overrideDisbandTransportForTest(transport: DesktopDisbandHttpTransport) {
-        disbandClient = DesktopDisbandClient(transport)
+        val dc = DesktopDisbandClient(transport)
+        disbandClient = dc
+        mvsepClient = DesktopMvsepClient(transport, dc)
+    }
+
+    fun setStemProvider(provider: DesktopStemProvider) {
+        _stemState.update {
+            it.copy(
+                provider = provider,
+                errorMessage = null,
+                errorPayloadDetail = null,
+                statusMessage = when (provider) {
+                    DesktopStemProvider.DISBAND -> "PROVIDER: DISBAND API (UPLOAD URL ONLY=${if (it.uploadUrlOnly) "ON" else "OFF"})"
+                    DesktopStemProvider.MVSEP -> "PROVIDER: MVSEP API (${it.mvsepAlgorithm.label})"
+                }
+            )
+        }
+    }
+
+    fun setStemUploadUrlOnly(enabled: Boolean) {
+        _stemState.update {
+            it.copy(
+                uploadUrlOnly = enabled,
+                statusMessage = if (enabled) {
+                    "DISBAND MODE: UPLOAD URL ONLY (SKIPS 4.5MB DIRECT POST)"
+                } else {
+                    "DISBAND MODE: DIRECT POST + 413 RESERVED UPLOAD FALLBACK"
+                }
+            )
+        }
+    }
+
+    fun setStemUploadEncoding(encoding: DesktopStemUploadEncoding) {
+        _stemState.update {
+            it.copy(
+                uploadEncoding = encoding,
+                statusMessage = "UPLOAD ENCODING: ${encoding.label.uppercase()}"
+            )
+        }
+    }
+
+    fun setStemRemoteAudioUrl(url: String) {
+        _stemState.update { it.copy(remoteAudioUrl = url.take(2048)) }
+    }
+
+    fun setMvsepAlgorithm(algorithm: DesktopMvsepAlgorithm) {
+        _stemState.update {
+            it.copy(
+                mvsepAlgorithm = algorithm,
+                customMvsepSepType = "",
+                statusMessage = "MVSEP MODEL: ${algorithm.label} (sep_type=${algorithm.sepType})"
+            )
+        }
+    }
+
+    fun setMvsepOutputFormat(format: DesktopMvsepOutputFormat) {
+        _stemState.update {
+            it.copy(
+                mvsepOutputFormat = format,
+                statusMessage = "MVSEP OUTPUT: ${format.label}"
+            )
+        }
+    }
+
+    fun setCustomMvsepSepType(raw: String) {
+        val clean = raw.filter { it.isDigit() }.take(5)
+        _stemState.update { it.copy(customMvsepSepType = clean) }
+    }
+
+    fun clearStemDebugLog() {
+        _stemState.update { it.copy(debugLog = "") }
+    }
+
+    fun exportStemDebugLogToFile(targetFile: File): Result<File> = runCatching {
+        val exported = stemLogger.exportToFile(targetFile, _stemState.value.debugLog)
+        _stemState.update {
+            it.copy(
+                lastLogFilePath = exported.absolutePath,
+                statusMessage = "SAVED LOG FILE -> ${exported.absolutePath}"
+            )
+        }
+        _uiState.value = _uiState.value.copy(statusLine = "SAVED STEM LOG -> ${exported.absolutePath}")
+        exported
+    }
+
+    private fun logStemTrace(level: String, stage: String, message: String) {
+        val text = stemLogger.appendLine(level, stage, message)
+        val clipped = if (text.length > 64_000) text.takeLast(48_000) else text
+        _stemState.update { prev ->
+            prev.copy(
+                debugLog = clipped,
+                lastLogFilePath = stemLogger.currentSessionFile?.absolutePath ?: prev.lastLogFilePath
+            )
+        }
+    }
+
+    private fun logStemRawLine(line: String) {
+        val text = stemLogger.appendLine("TRACE", "HTTP", line)
+        val clipped = if (text.length > 64_000) text.takeLast(48_000) else text
+        _stemState.update { prev ->
+            prev.copy(
+                debugLog = clipped,
+                lastLogFilePath = stemLogger.currentSessionFile?.absolutePath ?: prev.lastLogFilePath
+            )
+        }
     }
 
     fun saveSecretKey(keyName: String, secretValue: String) {
@@ -1326,22 +1440,17 @@ class DesktopStudioController {
     }
 
     fun requestStemSeparation(): Boolean {
-        if (_stemState.value.isRunning) return false
-        val source = resolveSourceBufferForStems() ?: run {
-            val msg = "NO AUDIO LOADED TO SEPARATE STEMS"
-            _stemState.value = _stemState.value.copy(
-                errorMessage = msg,
-                errorPayloadDetail = null,
-                statusMessage = msg,
-                lastToastMessage = msg
-            )
-            _uiState.value = _uiState.value.copy(statusLine = msg)
-            return false
+        val st = _stemState.value
+        if (st.isRunning) return false
+        val hasRemoteUrl = st.remoteAudioUrl.trim().let { it.startsWith("http://") || it.startsWith("https://") }
+        val source = resolveSourceBufferForStems() ?: if (hasRemoteUrl) {
+            DesktopAudioBuffer(FloatArray(1), 44100, 1, "remote_audio")
+        } else {
+            null
         }
-        val apiKey = secretsVault.resolveDisbandApiKey()
-        if (apiKey.isNullOrBlank()) {
-            val msg = "DISBAND_API_KEY MISSING — OPEN KEYS & SECRETS STORE IN TOP BAR OR BOOTH"
-            _stemState.value = _stemState.value.copy(
+        if (source == null) {
+            val msg = "NO AUDIO LOADED TO SEPARATE STEMS"
+            _stemState.value = st.copy(
                 errorMessage = msg,
                 errorPayloadDetail = null,
                 statusMessage = msg,
@@ -1351,11 +1460,41 @@ class DesktopStudioController {
             return false
         }
 
-        val chosen = _stemState.value.selectedStems
+        if (st.provider == DesktopStemProvider.MVSEP) {
+            val mvsepToken = secretsVault.resolveMvsepApiKey()
+            if (mvsepToken.isNullOrBlank()) {
+                val msg = "MVSEP_API_KEY MISSING — OPEN KEYS & SECRETS VAULT IN TOP BAR OR BOOTH"
+                _stemState.value = st.copy(
+                    errorMessage = msg,
+                    errorPayloadDetail = null,
+                    statusMessage = msg,
+                    lastToastMessage = msg
+                )
+                _uiState.value = _uiState.value.copy(statusLine = msg)
+                return false
+            }
+            launchMvsepSeparation(source, mvsepToken)
+            return true
+        }
+
+        val apiKey = secretsVault.resolveDisbandApiKey()
+        if (apiKey.isNullOrBlank()) {
+            val msg = "DISBAND_API_KEY MISSING — OPEN KEYS & SECRETS STORE IN TOP BAR OR BOOTH"
+            _stemState.value = st.copy(
+                errorMessage = msg,
+                errorPayloadDetail = null,
+                statusMessage = msg,
+                lastToastMessage = msg
+            )
+            _uiState.value = _uiState.value.copy(statusLine = msg)
+            return false
+        }
+
+        val chosen = st.selectedStems
         if (chosen.isEmpty()) {
             val est = DesktopStemState.estimateAllStemsCredits(source.durationSeconds)
             val toast = "No specific stem set specified — Separating ALL stems can cost ~$est credits."
-            _stemState.value = _stemState.value.copy(
+            _stemState.value = st.copy(
                 showAllStemsConfirmation = true,
                 pendingAllStemsEstimatedCredits = est,
                 pendingAudioDurationSec = source.durationSeconds,
@@ -1372,18 +1511,24 @@ class DesktopStudioController {
     }
 
     fun confirmSeparateAllStems() {
-        val source = resolveSourceBufferForStems() ?: run {
-            _stemState.value = _stemState.value.copy(showAllStemsConfirmation = false)
+        val st = _stemState.value
+        val hasRemoteUrl = st.remoteAudioUrl.trim().let { it.startsWith("http://") || it.startsWith("https://") }
+        val source = resolveSourceBufferForStems() ?: if (hasRemoteUrl) {
+            DesktopAudioBuffer(FloatArray(1), 44100, 1, "remote_audio")
+        } else {
+            null
+        } ?: run {
+            _stemState.value = st.copy(showAllStemsConfirmation = false)
             return
         }
         val apiKey = secretsVault.resolveDisbandApiKey() ?: run {
-            _stemState.value = _stemState.value.copy(
+            _stemState.value = st.copy(
                 showAllStemsConfirmation = false,
                 errorMessage = "DISBAND_API_KEY MISSING"
             )
             return
         }
-        _stemState.value = _stemState.value.copy(showAllStemsConfirmation = false)
+        _stemState.value = st.copy(showAllStemsConfirmation = false)
         launchDisbandSeparation(DesktopDisbandStem.ALL_STEMS_DEFAULT, source, apiKey)
     }
 
@@ -1398,11 +1543,14 @@ class DesktopStudioController {
 
     fun cancelStemSeparation() {
         stemFuture?.cancel(true)
-        _stemState.value = _stemState.value.copy(
-            isRunning = false,
-            jobStatusLabel = "CANCELLED",
-            statusMessage = "DISBAND STEM SEPARATION CANCELLED"
-        )
+        logStemTrace("WARN", "USER", "Cancelled stem separation")
+        _stemState.update {
+            it.copy(
+                isRunning = false,
+                jobStatusLabel = "CANCELLED",
+                statusMessage = "STEM SEPARATION CANCELLED"
+            )
+        }
     }
 
     private fun resolveSourceBufferForStems(): DesktopAudioBuffer? {
@@ -1419,14 +1567,25 @@ class DesktopStudioController {
         apiKey: String
     ) {
         val baseUrl = secretsVault.resolveDisbandBaseUrl()
+        val snap = _stemState.value
+        val logFile = stemLogger.startSession("disband")
         stemFuture?.cancel(true)
-        _stemState.value = _stemState.value.copy(
-            isRunning = true,
-            showAllStemsConfirmation = false,
-            jobStatusLabel = "SUBMITTING",
-            errorMessage = null,
-            errorPayloadDetail = null,
-            statusMessage = "DISBAND: REQUESTING ${targetStems.joinToString("+") { it.shortTag }}…"
+        _stemState.update {
+            it.copy(
+                isRunning = true,
+                showAllStemsConfirmation = false,
+                jobStatusLabel = "SUBMITTING",
+                errorMessage = null,
+                errorPayloadDetail = null,
+                lastLogFilePath = logFile.absolutePath,
+                debugLog = stemLogger.getSessionText(),
+                statusMessage = "DISBAND: REQUESTING ${targetStems.joinToString("+") { it.shortTag }}…"
+            )
+        }
+        logStemTrace(
+            "INFO",
+            "DISBAND",
+            "Starting Disband job: base=$baseUrl stems=${targetStems.joinToString(",") { it.apiId }} uploadUrlOnly=${snap.uploadUrlOnly} encoding=${snap.uploadEncoding.name} srcDur=${"%.2f".format(source.durationSeconds)}s logFile=${logFile.absolutePath}"
         )
         stemFuture = stemExecutor.submit {
             val res = runCatching {
@@ -1435,45 +1594,146 @@ class DesktopStudioController {
                     apiKey = apiKey,
                     stems = targetStems,
                     sourceBuffer = source,
-                    isCancelled = { Thread.currentThread().isInterrupted }
+                    uploadUrlOnly = snap.uploadUrlOnly,
+                    uploadEncoding = snap.uploadEncoding,
+                    remoteAudioUrl = snap.remoteAudioUrl,
+                    isCancelled = { Thread.currentThread().isInterrupted },
+                    onDebugLog = { line -> logStemRawLine(line) }
                 ) { jobId, status, charge ->
-                    _stemState.value = _stemState.value.copy(
-                        activeJobId = jobId ?: _stemState.value.activeJobId,
-                        jobStatusLabel = status,
-                        lastCreditCharge = charge ?: _stemState.value.lastCreditCharge,
-                        statusMessage = "DISBAND [${jobId ?: "…"}]: $status" +
-                            (charge?.let { " ($it credits)" } ?: "")
-                    )
+                    _stemState.update { prev ->
+                        prev.copy(
+                            activeJobId = jobId ?: prev.activeJobId,
+                            jobStatusLabel = status,
+                            lastCreditCharge = charge ?: prev.lastCreditCharge,
+                            statusMessage = "DISBAND [${jobId ?: "…"}]: $status" +
+                                (charge?.let { " ($it credits)" } ?: "")
+                        )
+                    }
                 }
             }
             res.onSuccess { (job, tracks) ->
                 val done = "DISBAND READY (${tracks.size} stems • ${job.charge ?: 0} credits)"
-                _stemState.value = _stemState.value.copy(
-                    isRunning = false,
-                    activeJobId = job.id,
-                    jobStatusLabel = "READY",
-                    lastCreditCharge = job.charge,
-                    separatedStems = tracks,
-                    errorMessage = null,
-                    errorPayloadDetail = null,
-                    lastToastMessage = done,
-                    statusMessage = done
-                )
+                logStemTrace("INFO", "DISBAND", done)
+                _stemState.update { prev ->
+                    prev.copy(
+                        isRunning = false,
+                        activeJobId = job.id,
+                        jobStatusLabel = "READY",
+                        lastCreditCharge = job.charge,
+                        separatedStems = tracks,
+                        errorMessage = null,
+                        errorPayloadDetail = null,
+                        lastToastMessage = done,
+                        statusMessage = done
+                    )
+                }
                 _uiState.value = _uiState.value.copy(statusLine = done)
             }.onFailure { err ->
                 if (err is InterruptedException) return@onFailure
                 val msg = err.message ?: "Disband separation failed"
                 val fullDetail = (err as? DesktopDisbandApiException)?.fullDiagnostics
                     ?: "${err::class.java.name}: $msg\n${err.stackTraceToString()}"
-                _stemState.value = _stemState.value.copy(
-                    isRunning = false,
-                    jobStatusLabel = "ERROR",
-                    errorMessage = msg,
-                    errorPayloadDetail = fullDetail,
-                    lastToastMessage = msg,
-                    statusMessage = "DISBAND ERROR: $msg"
-                )
+                stemLogger.appendRawBlock("DISBAND FAILURE DIAGNOSTICS", fullDetail)
+                logStemTrace("ERROR", "DISBAND", "$msg (full payload logged to ${logFile.absolutePath})")
+                _stemState.update { prev ->
+                    prev.copy(
+                        isRunning = false,
+                        jobStatusLabel = "ERROR",
+                        errorMessage = msg,
+                        errorPayloadDetail = fullDetail,
+                        lastToastMessage = msg,
+                        statusMessage = "DISBAND ERROR: $msg"
+                    )
+                }
                 _uiState.value = _uiState.value.copy(statusLine = "DISBAND ERROR: $msg")
+            }
+        }
+    }
+
+    private fun launchMvsepSeparation(
+        source: DesktopAudioBuffer,
+        apiToken: String
+    ) {
+        val baseUrl = secretsVault.resolveMvsepBaseUrl()
+        val snap = _stemState.value
+        val sepType = snap.customMvsepSepType.toIntOrNull() ?: snap.mvsepAlgorithm.sepType
+        val opt1 = if (snap.customMvsepSepType.isBlank()) snap.mvsepAlgorithm.addOpt1 else null
+        val logFile = stemLogger.startSession("mvsep")
+        stemFuture?.cancel(true)
+        _stemState.update {
+            it.copy(
+                isRunning = true,
+                showAllStemsConfirmation = false,
+                jobStatusLabel = "UPLOADING",
+                errorMessage = null,
+                errorPayloadDetail = null,
+                lastLogFilePath = logFile.absolutePath,
+                debugLog = stemLogger.getSessionText(),
+                statusMessage = "MVSEP: UPLOADING TO sep_type=$sepType…"
+            )
+        }
+        logStemTrace(
+            "INFO",
+            "MVSEP",
+            "Starting MVSEP job: base=$baseUrl sep_type=$sepType fmt=${snap.mvsepOutputFormat.label} encoding=${snap.uploadEncoding.name} srcDur=${"%.2f".format(source.durationSeconds)}s logFile=${logFile.absolutePath}"
+        )
+        stemFuture = stemExecutor.submit {
+            val res = runCatching {
+                mvsepClient.separateAndDownloadStems(
+                    baseUrl = baseUrl,
+                    apiToken = apiToken,
+                    sourceBuffer = source,
+                    sepType = sepType,
+                    outputFormat = snap.mvsepOutputFormat,
+                    uploadEncoding = snap.uploadEncoding,
+                    addOpt1 = opt1,
+                    remoteAudioUrl = snap.remoteAudioUrl,
+                    isCancelled = { Thread.currentThread().isInterrupted },
+                    onDebugLog = { line -> logStemRawLine(line) }
+                ) { jobId, status, _ ->
+                    _stemState.update { prev ->
+                        prev.copy(
+                            activeJobId = jobId ?: prev.activeJobId,
+                            jobStatusLabel = status,
+                            statusMessage = "MVSEP [${jobId ?: "…"}]: $status"
+                        )
+                    }
+                }
+            }
+            res.onSuccess { (job, tracks) ->
+                val done = "MVSEP READY (${tracks.size} stems • sep_type=$sepType)"
+                logStemTrace("INFO", "MVSEP", done)
+                _stemState.update { prev ->
+                    prev.copy(
+                        isRunning = false,
+                        activeJobId = job.id,
+                        jobStatusLabel = "READY",
+                        separatedStems = tracks,
+                        errorMessage = null,
+                        errorPayloadDetail = null,
+                        lastToastMessage = done,
+                        statusMessage = done
+                    )
+                }
+                _uiState.value = _uiState.value.copy(statusLine = done)
+            }.onFailure { err ->
+                if (err is InterruptedException) return@onFailure
+                val msg = err.message ?: "MVSEP separation failed"
+                val fullDetail = (err as? DesktopDisbandApiException)?.fullDiagnostics
+                    ?: "${err::class.java.name}: $msg\n${err.stackTraceToString()}"
+                stemLogger.appendRawBlock("MVSEP FAILURE DIAGNOSTICS", fullDetail)
+                logStemTrace("ERROR", "MVSEP", "$msg (full payload logged to ${logFile.absolutePath})")
+                _stemState.update { prev ->
+                    prev.copy(
+                        isRunning = false,
+                        jobStatusLabel = "ERROR",
+                        errorMessage = msg,
+                        errorPayloadDetail = fullDetail,
+                        lastToastMessage = msg,
+                        statusMessage = "MVSEP ERROR: $msg"
+                    )
+                }
+                _uiState.value = _uiState.value.copy(statusLine = "MVSEP ERROR: $msg")
             }
         }
     }
