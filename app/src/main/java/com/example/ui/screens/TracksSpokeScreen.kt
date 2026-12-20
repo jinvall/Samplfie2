@@ -47,6 +47,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import androidx.compose.runtime.remember
 import com.example.studio.SyncedPlayheadState
 import com.example.studio.TimelineState
 import com.example.ui.components.HardwareChipToggle
@@ -67,7 +73,8 @@ import com.example.ui.theme.VioletMod
 
 /**
  * TRACKS SPOKE:
- * Multi-track timeline arrangement with globally synced playhead across tracks, looper, and sequencer.
+ * Multi-track timeline arrangement with globally synced playhead across tracks, looper, and sequencer,
+ * waveform clip previews, beat-grid snapping, channel strip Gain/Pan faders, and clip Split/Duplicate.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,11 +94,18 @@ fun TracksSpokeScreen(
     onToggleTrackMute: (Int) -> Unit,
     onToggleTrackSolo: (Int) -> Unit,
     onBounceTimelineToEditor: () -> Unit,
+    onSetTrackGain: (Int, Float) -> Unit = { _, _ -> },
+    onSetTrackPan: (Int, Float) -> Unit = { _, _ -> },
+    onClearTrack: (Int) -> Unit = {},
+    onToggleSnapToBeat: () -> Unit = {},
+    onDuplicateClip: (Int, String) -> Unit = { _, _ -> },
+    onSplitClipAtPlayhead: (Int, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val totalSec = timelineState.totalDurationSec.coerceAtLeast(4f)
     val effectivePlayhead = if (syncedPlayhead.isPlaying) syncedPlayhead.playheadSec else timelineState.playheadSec
     val playheadFraction = (effectivePlayhead / totalSec).coerceIn(0f, 1f)
+    val beatSec = 60f / syncedPlayhead.bpm.coerceIn(60f, 180f)
     val trackColors = listOf(NeonCyan, EmeraldSignal, AmberHot, MagentaFx)
 
     Column(
@@ -173,6 +187,14 @@ fun TracksSpokeScreen(
                     accentColor = VioletMod,
                     modifier = Modifier.testTag("timeline_mixdown_button")
                 )
+
+                HardwareChipToggle(
+                    label = if (timelineState.snapToBeat) "SNAP: BEAT" else "SNAP: FREE",
+                    selected = timelineState.snapToBeat,
+                    onClick = onToggleSnapToBeat,
+                    accentColor = AmberHot,
+                    modifier = Modifier.testTag("timeline_snap_toggle")
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -186,18 +208,24 @@ fun TracksSpokeScreen(
                 testTag = "master_bpm_slider"
             )
 
-            // Interactive Scrubbing Beat/Time Ruler with Synced Playhead
+            // Interactive Scrubbing Bar/Beat Ruler with Synced Playhead
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .height(42.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(ObsidianChassis)
                     .border(1.dp, ElevatedBezel, RoundedCornerShape(6.dp))
-                    .pointerInput(totalSec) {
+                    .pointerInput(totalSec, timelineState.snapToBeat, beatSec) {
                         detectTapGestures { offset ->
                             val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            onSeekSyncedPlayhead(frac * totalSec)
+                            val rawSec = frac * totalSec
+                            val target = if (timelineState.snapToBeat) {
+                                (kotlin.math.round(rawSec / beatSec) * beatSec).coerceIn(0f, totalSec)
+                            } else {
+                                rawSec
+                            }
+                            onSeekSyncedPlayhead(target)
                         }
                     }
                     .testTag("timeline_ruler")
@@ -205,33 +233,50 @@ fun TracksSpokeScreen(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
-                    val beatSec = 60f / syncedPlayhead.bpm.coerceIn(60f, 180f)
                     var t = 0f
                     var beatIdx = 0
                     while (t <= totalSec) {
                         val x = (t / totalSec) * w
                         val isBar = beatIdx % 4 == 0
                         drawLine(
-                            color = if (isBar) NeonCyan.copy(alpha = 0.5f) else HairlineDivider,
-                            start = Offset(x, if (isBar) 0f else h * 0.45f),
+                            color = if (isBar) NeonCyan.copy(alpha = 0.65f) else HairlineDivider.copy(alpha = 0.8f),
+                            start = Offset(x, if (isBar) 0f else h * 0.5f),
                             end = Offset(x, h),
-                            strokeWidth = if (isBar) 2f else 1f
+                            strokeWidth = if (isBar) 2.2f else 1f
                         )
                         t += beatSec
                         beatIdx++
                     }
                     val px = playheadFraction * w
-                    drawLine(Color.White, Offset(px, 0f), Offset(px, h), strokeWidth = 3f)
+                    drawLine(TacCoral, Offset(px, 0f), Offset(px, h), strokeWidth = 3f)
+                }
+                val barDur = beatSec * 4f
+                val barCount = max(1, (totalSec / barDur).toInt())
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val rw = maxWidth
+                    for (b in 0..barCount) {
+                        val barSec = b * barDur
+                        if (barSec <= totalSec) {
+                            val frac = (barSec / totalSec).coerceIn(0f, 0.94f)
+                            Text(
+                                text = "B${b + 1}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = if (b == 0) NeonCyan else TextSecondary,
+                                modifier = Modifier.offset(x = rw * frac + 3.dp, y = 2.dp)
+                            )
+                        }
+                    }
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("0.0s", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                    Text("${"%.1f".format(totalSec / 2f)}s", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                    Text("${"%.1f".format(totalSec)}s", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Text("0.0s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TextMuted)
+                    Text("${"%.1f".format(totalSec / 2f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TextMuted)
+                    Text("${"%.1f".format(totalSec)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TextMuted)
                 }
             }
 
@@ -271,9 +316,14 @@ fun TracksSpokeScreen(
             }
         }
 
-        // Track Lanes
+        // Track Lanes & Channel Strips
         timelineState.tracks.forEachIndexed { idx, track ->
             val tColor = trackColors[idx % trackColors.size]
+            val panText = when {
+                abs(track.pan) < 0.03f -> "C"
+                track.pan < 0f -> "L${(-track.pan * 100).toInt()}"
+                else -> "R${(track.pan * 100).toInt()}"
+            }
             HardwarePanel(borderColor = if (track.isMuted) HairlineDivider else tColor.copy(alpha = 0.55f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -283,9 +333,11 @@ fun TracksSpokeScreen(
                     Text(
                         text = track.name,
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (track.isMuted) TextMuted else tColor
+                        color = if (track.isMuted) TextMuted else tColor,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (hasEditorAudio) {
                             IconButton(
                                 onClick = { onAddEditorClipToTrack(track.id) },
@@ -298,48 +350,160 @@ fun TracksSpokeScreen(
                             label = "M",
                             selected = track.isMuted,
                             onClick = { onToggleTrackMute(track.id) },
-                            accentColor = TacCoral
+                            accentColor = TacCoral,
+                            modifier = Modifier.testTag("track_mute_${track.id}")
                         )
                         HardwareChipToggle(
                             label = "S",
                             selected = track.isSolo,
                             onClick = { onToggleTrackSolo(track.id) },
-                            accentColor = AmberHot
+                            accentColor = AmberHot,
+                            modifier = Modifier.testTag("track_solo_${track.id}")
+                        )
+                        if (track.clips.isNotEmpty()) {
+                            HardwareChipToggle(
+                                label = "CLR",
+                                selected = false,
+                                onClick = { onClearTrack(track.id) },
+                                accentColor = TacCoral,
+                                modifier = Modifier.testTag("track_clear_${track.id}")
+                            )
+                        }
+                    }
+                }
+
+                // Channel Strip Fader + Pan
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        HardwareParameterSlider(
+                            label = "GAIN",
+                            valueText = "${(track.gain * 100).toInt()}%",
+                            value = track.gain,
+                            valueRange = 0f..1.5f,
+                            accentColor = tColor,
+                            onValueChange = { onSetTrackGain(track.id, it) },
+                            testTag = "track_gain_slider_${track.id}"
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        HardwareParameterSlider(
+                            label = "PAN",
+                            valueText = panText,
+                            value = track.pan,
+                            valueRange = -1f..1f,
+                            accentColor = VioletMod,
+                            onValueChange = { onSetTrackPan(track.id, it) },
+                            testTag = "track_pan_slider_${track.id}"
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
+                        .height(64.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(ObsidianChassis)
                         .border(1.dp, ElevatedBezel, RoundedCornerShape(6.dp))
                 ) {
                     val laneWidth = maxWidth
+                    // Beat/Bar background gridlines
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        var t = 0f
+                        var bIdx = 0
+                        while (t <= totalSec) {
+                            val gx = (t / totalSec) * size.width
+                            drawLine(
+                                color = if (bIdx % 4 == 0) tColor.copy(alpha = 0.22f) else HairlineDivider.copy(alpha = 0.35f),
+                                start = Offset(gx, 0f),
+                                end = Offset(gx, size.height),
+                                strokeWidth = if (bIdx % 4 == 0) 1.5f else 0.8f
+                            )
+                            t += beatSec
+                            bIdx++
+                        }
+                        // Center 0-line
+                        drawLine(
+                            color = HairlineDivider.copy(alpha = 0.25f),
+                            start = Offset(0f, size.height / 2f),
+                            end = Offset(size.width, size.height / 2f),
+                            strokeWidth = 1f
+                        )
+                    }
+
                     track.clips.forEach { clip ->
                         val startFrac = (clip.startTimeSec / totalSec).coerceIn(0f, 0.95f)
                         val widthFrac = (clip.buffer.durationSeconds / totalSec).coerceIn(0.08f, 1f - startFrac)
+                        val clipPeaks = remember(clip.id, clip.buffer.samples.size) {
+                            val src = clip.buffer.samples
+                            val ch = clip.buffer.channels.coerceAtLeast(1)
+                            val frames = clip.buffer.frameCount
+                            val bins = 48
+                            if (frames <= 0) FloatArray(0)
+                            else FloatArray(bins) { b ->
+                                val s0 = (b.toLong() * frames / bins).toInt()
+                                val s1 = (((b + 1).toLong() * frames / bins).toInt()).coerceIn(s0 + 1, frames)
+                                var peak = 0f
+                                val stride = max(1, (s1 - s0) / 16)
+                                var f = s0
+                                while (f < s1) {
+                                    val idxSample = min(src.size - 1, f * ch)
+                                    val v = abs(src[idxSample])
+                                    if (v > peak) peak = v
+                                    f += stride
+                                }
+                                peak.coerceIn(0f, 1f)
+                            }
+                        }
                         Surface(
                             modifier = Modifier
                                 .offset(x = laneWidth * startFrac)
                                 .width(laneWidth * widthFrac)
                                 .fillMaxHeight()
                                 .padding(2.dp),
-                            color = tColor.copy(alpha = 0.25f),
-                            border = BorderStroke(1.dp, tColor),
+                            color = tColor.copy(alpha = if (track.isMuted) 0.12f else 0.24f),
+                            border = BorderStroke(1.dp, if (track.isMuted) TextMuted else tColor),
                             shape = RoundedCornerShape(4.dp)
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                                Text(
-                                    text = clip.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextPrimary,
-                                    maxLines = 1
-                                )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 4.dp)) {
+                                    val midY = size.height / 2f
+                                    val n = clipPeaks.size
+                                    if (n > 0) {
+                                        val stepX = size.width / n
+                                        val waveColor = if (track.isMuted) TextMuted.copy(alpha = 0.45f) else tColor.copy(alpha = 0.85f)
+                                        for (i in 0 until n) {
+                                            val amp = clipPeaks[i] * (size.height * 0.46f)
+                                            val x = i * stepX + stepX * 0.5f
+                                            drawLine(
+                                                color = waveColor,
+                                                start = Offset(x, midY - amp),
+                                                end = Offset(x, midY + amp),
+                                                strokeWidth = max(1.2f, stepX * 0.62f)
+                                            )
+                                        }
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                        .background(ObsidianChassis.copy(alpha = 0.68f), RoundedCornerShape(3.dp))
+                                        .padding(horizontal = 3.dp)
+                                ) {
+                                    Text(
+                                        text = clip.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        color = TextPrimary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -349,29 +513,71 @@ fun TracksSpokeScreen(
                             .offset(x = laneWidth * playheadFraction)
                             .width(2.dp)
                             .fillMaxHeight()
-                            .background(Color.White)
+                            .background(TacCoral)
                     )
                 }
 
                 if (track.clips.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     track.clips.forEach { clip ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = "${clip.label} @ ${"%.2f".format(clip.startTimeSec)}s",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${clip.label} @ ${"%.2f".format(clip.startTimeSec)}s (${"%.2f".format(clip.buffer.durationSeconds)}s)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1
+                                )
+                                IconButton(
+                                    onClick = { onRemoveClip(track.id, clip.id) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove Clip", tint = TacCoral)
+                                }
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                HardwareChipToggle(
+                                    label = "SPLIT",
+                                    selected = false,
+                                    onClick = { onSplitClipAtPlayhead(track.id, clip.id) },
+                                    accentColor = AmberHot
+                                )
+                                HardwareChipToggle(
+                                    label = "DUP",
+                                    selected = false,
+                                    onClick = { onDuplicateClip(track.id, clip.id) },
+                                    accentColor = EmeraldSignal
+                                )
                                 HardwareChipToggle(
                                     label = "-0.5s",
                                     selected = false,
                                     onClick = { onNudgeClip(track.id, clip.id, -0.5f) },
+                                    accentColor = tColor
+                                )
+                                HardwareChipToggle(
+                                    label = "-0.1s",
+                                    selected = false,
+                                    onClick = { onNudgeClip(track.id, clip.id, -0.1f) },
+                                    accentColor = tColor
+                                )
+                                HardwareChipToggle(
+                                    label = "+0.1s",
+                                    selected = false,
+                                    onClick = { onNudgeClip(track.id, clip.id, 0.1f) },
                                     accentColor = tColor
                                 )
                                 HardwareChipToggle(
@@ -380,12 +586,6 @@ fun TracksSpokeScreen(
                                     onClick = { onNudgeClip(track.id, clip.id, 0.5f) },
                                     accentColor = tColor
                                 )
-                                IconButton(
-                                    onClick = { onRemoveClip(track.id, clip.id) },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Remove Clip", tint = TacCoral)
-                                }
                             }
                         }
                     }

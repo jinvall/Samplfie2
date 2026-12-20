@@ -142,7 +142,11 @@ data class EditorState(
     val playSelectionOnly: Boolean = false,
     val fadeInMs: Float = 10f,
     val fadeOutMs: Float = 15f,
+    val amplifyDb: Float = 3f,
     val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val hasClipboard: Boolean = false,
+    val clipboardDurationSec: Float = 0f,
     val isProcessingFx: Boolean = false,
     val isImportingAudio: Boolean = false,
     val visualizerMode: VisualizerMode = VisualizerMode.DUAL,
@@ -168,7 +172,11 @@ data class EditorState(
             playSelectionOnly == other.playSelectionOnly &&
             fadeInMs == other.fadeInMs &&
             fadeOutMs == other.fadeOutMs &&
+            amplifyDb == other.amplifyDb &&
             canUndo == other.canUndo &&
+            canRedo == other.canRedo &&
+            hasClipboard == other.hasClipboard &&
+            clipboardDurationSec == other.clipboardDurationSec &&
             isProcessingFx == other.isProcessingFx &&
             isImportingAudio == other.isImportingAudio &&
             visualizerMode == other.visualizerMode &&
@@ -193,7 +201,11 @@ data class EditorState(
         result = 31 * result + playSelectionOnly.hashCode()
         result = 31 * result + fadeInMs.hashCode()
         result = 31 * result + fadeOutMs.hashCode()
+        result = 31 * result + amplifyDb.hashCode()
         result = 31 * result + canUndo.hashCode()
+        result = 31 * result + canRedo.hashCode()
+        result = 31 * result + hasClipboard.hashCode()
+        result = 31 * result + clipboardDurationSec.hashCode()
         result = 31 * result + isProcessingFx.hashCode()
         result = 31 * result + isImportingAudio.hashCode()
         result = 31 * result + visualizerMode.hashCode()

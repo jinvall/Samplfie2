@@ -115,6 +115,20 @@ fun DeckEditorScreen(
     onMonitorWindowSecChange: (Int) -> Unit = {},
     onToggleMonitorSyncToDeck: (Boolean) -> Unit = {},
     onLoadLiveMonitorToDeck: () -> Unit = {},
+    onZeroCrossSnap: () -> Unit = {},
+    onCopySelection: () -> Unit = {},
+    onCutSelection: () -> Unit = {},
+    onPasteClipboard: () -> Unit = {},
+    onDeleteSelection: () -> Unit = {},
+    onSilenceSelection: () -> Unit = {},
+    onReverseDeck: () -> Unit = {},
+    onNormalizeDeck: () -> Unit = {},
+    onRemoveDcDeck: () -> Unit = {},
+    onInvertPhaseDeck: () -> Unit = {},
+    onTrimSilenceDeck: () -> Unit = {},
+    onAmplifyDbChange: (Float) -> Unit = {},
+    onApplyAmplify: () -> Unit = {},
+    onRedo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeBuf = editorState.processedBuffer ?: editorState.dryBuffer
@@ -288,7 +302,17 @@ fun DeckEditorScreen(
                             .minimumInteractiveComponentSize()
                             .testTag("undo_extract_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo Extract")
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo Edit")
+                    }
+                    OutlinedButton(
+                        onClick = onRedo,
+                        enabled = editorState.canRedo,
+                        border = BorderStroke(1.dp, if (editorState.canRedo) NeonCyan else HairlineDivider),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("redo_edit_button")
+                    ) {
+                        Text("REDO", style = MaterialTheme.typography.labelSmall, color = if (editorState.canRedo) NeonCyan else TextSecondary)
                     }
                     OutlinedButton(
                         onClick = onResetToOriginal,
@@ -299,6 +323,62 @@ fun DeckEditorScreen(
                     ) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Reset Original WAV")
                     }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "AUDACITY EDIT & SIGNAL TOOLS${if (editorState.hasClipboard) " • CLIP ${"%.2f".format(editorState.clipboardDurationSec)}s" else ""}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HardwareChipToggle("ZERO-X", false, onZeroCrossSnap, NeonCyan, Modifier.testTag("deck_zero_x_button"))
+                    HardwareChipToggle("CUT", false, onCutSelection, TacCoral, Modifier.testTag("deck_cut_button"))
+                    HardwareChipToggle("COPY", false, onCopySelection, NeonCyan, Modifier.testTag("deck_copy_button"))
+                    HardwareChipToggle(
+                        label = if (editorState.hasClipboard) "PASTE" else "PASTE (EMPTY)",
+                        selected = editorState.hasClipboard,
+                        onClick = onPasteClipboard,
+                        accentColor = EmeraldSignal,
+                        modifier = Modifier.testTag("deck_paste_button")
+                    )
+                    HardwareChipToggle("DELETE", false, onDeleteSelection, TacCoral, Modifier.testTag("deck_delete_button"))
+                    HardwareChipToggle("SILENCE", false, onSilenceSelection, AmberHot, Modifier.testTag("deck_silence_button"))
+                    HardwareChipToggle("NORM -0.3dB", false, onNormalizeDeck, EmeraldSignal, Modifier.testTag("deck_normalize_button"))
+                    HardwareChipToggle("REVERSE", false, onReverseDeck, VioletMod, Modifier.testTag("deck_reverse_button"))
+                    HardwareChipToggle("DC FIX", false, onRemoveDcDeck, NeonCyan, Modifier.testTag("deck_dc_fix_button"))
+                    HardwareChipToggle("INVERT Ø", false, onInvertPhaseDeck, VioletMod, Modifier.testTag("deck_invert_phase_button"))
+                    HardwareChipToggle("TRIM SILENCE", false, onTrimSilenceDeck, AmberHot, Modifier.testTag("deck_trim_silence_button"))
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        val sign = if (editorState.amplifyDb >= 0f) "+" else ""
+                        HardwareParameterSlider(
+                            label = "AMPLIFY SELECTION",
+                            valueText = "$sign${"%.1f".format(editorState.amplifyDb)} dB",
+                            value = editorState.amplifyDb,
+                            valueRange = -24f..24f,
+                            onValueChange = onAmplifyDbChange,
+                            accentColor = AmberHot,
+                            testTag = "deck_amplify_slider"
+                        )
+                    }
+                    HardwareChipToggle(
+                        label = "APPLY dB",
+                        selected = false,
+                        onClick = onApplyAmplify,
+                        accentColor = AmberHot,
+                        modifier = Modifier.testTag("deck_apply_amplify_button")
+                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(

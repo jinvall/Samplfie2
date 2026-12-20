@@ -36,7 +36,13 @@ class TracksTimelinePanel(
     private val onToggleMute: (Int) -> Unit,
     private val onToggleSolo: (Int) -> Unit,
     private val onNudgeClip: (Int, String, Float) -> Unit,
-    private val onRemoveClip: (Int, String) -> Unit
+    private val onRemoveClip: (Int, String) -> Unit,
+    private val onSetTrackGain: (Int, Float) -> Unit = { _, _ -> },
+    private val onSetTrackPan: (Int, Float) -> Unit = { _, _ -> },
+    private val onClearTrack: (Int) -> Unit = {},
+    private val onToggleSnapToBeat: () -> Unit = {},
+    private val onDuplicateClip: (Int, String) -> Unit = { _, _ -> },
+    private val onSplitClipAtPlayhead: (Int, String) -> Unit = { _, _ -> }
 ) : JPanel() {
 
     private var updating = false
@@ -45,6 +51,7 @@ class TracksTimelinePanel(
 
     private val syncPlayBtn = StudioTheme.hardwareButton("SYNC ALL PLAY", StudioTheme.EmeraldSignal, filled = true) { onToggleSyncAll() }
     private val tlPlayBtn = StudioTheme.hardwareButton("PLAY TIMELINE", StudioTheme.VioletMod) { onToggleTimelinePlay() }
+    private val snapBtn = StudioTheme.hardwareButton("SNAP: BEAT", StudioTheme.AmberHot) { onToggleSnapToBeat() }
     private val playheadLabel = StudioTheme.hardwareLabel("BAR 1.1 • 0.00s @ 124 BPM", StudioTheme.NeonCyan, StudioTheme.MonoFont)
     private val bpmSlider = StudioTheme.hardwareSlider(60, 180, 124)
 
@@ -65,6 +72,7 @@ class TracksTimelinePanel(
                 add(StudioTheme.hardwareLabel("SYNCED TRACK TIMELINE", StudioTheme.VioletMod, StudioTheme.TitleFont))
                 add(syncPlayBtn)
                 add(tlPlayBtn)
+                add(snapBtn)
                 add(playheadLabel)
                 bpmSlider.addChangeListener {
                     if (!updating && !bpmSlider.valueIsAdjusting) onSetBpm(bpmSlider.value.toFloat())
@@ -85,8 +93,8 @@ class TracksTimelinePanel(
 
         val centerSplit = JPanel(BorderLayout(0, StudioTheme.s(10))).apply {
             isOpaque = false
-            StudioTheme.setScaledPrefSize(timelineCanvas, 860, 270)
-            StudioTheme.setScaledMinSize(timelineCanvas, 400, 220)
+            StudioTheme.setScaledPrefSize(timelineCanvas, 860, 290)
+            StudioTheme.setScaledMinSize(timelineCanvas, 400, 230)
             add(timelineCanvas, BorderLayout.NORTH)
             add(StudioTheme.styleScrollPane(JScrollPane(trackRowsHost)), BorderLayout.CENTER)
         }
@@ -102,6 +110,7 @@ class TracksTimelinePanel(
 
             syncPlayBtn.text = if (sync.isPlaying) "STOP SYNC ALL" else "SYNC ALL PLAY"
             tlPlayBtn.text = if (tl.isPlaying) "STOP TIMELINE" else "PLAY TIMELINE"
+            snapBtn.text = if (tl.snapToBeat) "SNAP: BEAT" else "SNAP: FREE"
             bpmSlider.value = sync.bpm.toInt().coerceIn(60, 180)
             val sec = if (sync.isPlaying) sync.playheadSec else tl.playheadSec
             playheadLabel.text = "BAR ${sync.bar}.${sync.beat} • ${"%.2f".format(sec)}s / ${"%.1f".format(tl.totalDurationSec)}s @ ${sync.bpm.toInt()} BPM"
@@ -118,6 +127,11 @@ class TracksTimelinePanel(
         val colors = listOf(StudioTheme.NeonCyan, StudioTheme.EmeraldSignal, StudioTheme.AmberHot, StudioTheme.MagentaFx)
         tl.tracks.forEachIndexed { idx, track ->
             val accent = colors.getOrElse(idx) { StudioTheme.VioletMod }
+            val panTxt = when {
+                kotlin.math.abs(track.pan) < 0.03f -> "C"
+                track.pan < 0f -> "L${(-track.pan * 100).toInt()}"
+                else -> "R${(track.pan * 100).toInt()}"
+            }
             val panel = StudioTheme.hardwarePanel(accent).apply {
                 layout = BoxLayout(this, BoxLayout.Y_AXIS)
                 val header = StudioTheme.wrapRowPanel(FlowLayout.LEFT, 8, 2).apply {
@@ -128,6 +142,32 @@ class TracksTimelinePanel(
                     add(StudioTheme.hardwareButton(if (track.isSolo) "SOLO ON" else "SOLO", StudioTheme.AmberHot) {
                         onToggleSolo(track.id)
                     })
+                    if (track.clips.isNotEmpty()) {
+                        add(StudioTheme.hardwareButton("CLR TRACK", StudioTheme.TacCoral) {
+                            onClearTrack(track.id)
+                        })
+                    }
+                    val gainLbl = StudioTheme.hardwareLabel("GAIN ${(track.gain * 100).toInt()}%", accent, StudioTheme.MonoFont)
+                    val gainSlider = StudioTheme.hardwareSlider(0, 150, (track.gain * 100).toInt().coerceIn(0, 150)).apply {
+                        StudioTheme.setScaledPrefSize(this, 100, 22)
+                        addChangeListener {
+                            gainLbl.text = "GAIN $value%"
+                            if (!updating && !valueIsAdjusting) onSetTrackGain(track.id, value / 100f)
+                        }
+                    }
+                    val panLbl = StudioTheme.hardwareLabel("PAN $panTxt", StudioTheme.VioletMod, StudioTheme.MonoFont)
+                    val panSlider = StudioTheme.hardwareSlider(-100, 100, (track.pan * 100).toInt().coerceIn(-100, 100)).apply {
+                        StudioTheme.setScaledPrefSize(this, 100, 22)
+                        addChangeListener {
+                            panLbl.text = when {
+                                kotlin.math.abs(value) < 3 -> "PAN C"
+                                value < 0 -> "PAN L${-value}"
+                                else -> "PAN R$value"
+                            }
+                            if (!updating && !valueIsAdjusting) onSetTrackPan(track.id, value / 100f)
+                        }
+                    }
+                    add(gainLbl); add(gainSlider); add(panLbl); add(panSlider)
                 }
                 add(header)
                 val clipsRow = StudioTheme.wrapRowPanel(FlowLayout.LEFT, 6, 2).apply {
@@ -135,8 +175,12 @@ class TracksTimelinePanel(
                         add(StudioTheme.hardwareLabel("NO CLIPS ON TRACK", StudioTheme.TextMuted, StudioTheme.MonoFont))
                     } else {
                         track.clips.forEach { clip ->
-                            add(StudioTheme.hardwareLabel("${clip.label} @${"%.1f".format(clip.startTimeSec)}s", StudioTheme.TextPrimary, StudioTheme.MonoFont))
+                            add(StudioTheme.hardwareLabel("${clip.label} @${"%.2f".format(clip.startTimeSec)}s", StudioTheme.TextPrimary, StudioTheme.MonoFont))
+                            add(StudioTheme.hardwareButton("SPLIT", StudioTheme.AmberHot) { onSplitClipAtPlayhead(track.id, clip.id) })
+                            add(StudioTheme.hardwareButton("DUP", StudioTheme.EmeraldSignal) { onDuplicateClip(track.id, clip.id) })
                             add(StudioTheme.hardwareButton("-0.5s", accent) { onNudgeClip(track.id, clip.id, -0.5f) })
+                            add(StudioTheme.hardwareButton("-0.1s", accent) { onNudgeClip(track.id, clip.id, -0.1f) })
+                            add(StudioTheme.hardwareButton("+0.1s", accent) { onNudgeClip(track.id, clip.id, 0.1f) })
                             add(StudioTheme.hardwareButton("+0.5s", accent) { onNudgeClip(track.id, clip.id, 0.5f) })
                             add(StudioTheme.hardwareButton("X", StudioTheme.TacCoral) { onRemoveClip(track.id, clip.id) })
                         }
@@ -161,7 +205,10 @@ class TracksTimelinePanel(
                     val leftPad = StudioTheme.sf(155f)
                     val usable = (width - leftPad - StudioTheme.sf(12f)).coerceAtLeast(1f)
                     val frac = ((e.x - leftPad) / usable).coerceIn(0f, 1f)
-                    onSeekPlayheadSec(frac * timelineState.totalDurationSec)
+                    val raw = frac * timelineState.totalDurationSec
+                    val beatSec = 60f / syncState.bpm.coerceIn(60f, 180f)
+                    val sec = if (timelineState.snapToBeat) kotlin.math.round(raw / beatSec) * beatSec else raw
+                    onSeekPlayheadSec(sec.coerceIn(0f, timelineState.totalDurationSec))
                 }
             })
         }
@@ -218,15 +265,46 @@ class TracksTimelinePanel(
 
                 track.clips.forEach { clip ->
                     val cx = (leftPad + (clip.startTimeSec / totalSec) * usableW).toInt()
-                    val cw = ((clip.buffer.durationSeconds / totalSec) * usableW).toInt().coerceAtLeast(StudioTheme.s(14))
-                    val ch = (laneH - StudioTheme.s(12)).coerceAtLeast(StudioTheme.s(16))
-                    g2.color = StudioTheme.withAlpha(accent, if (track.isMuted) 45 else 155)
-                    g2.fillRoundRect(cx, y + StudioTheme.s(5), cw, ch, arc, arc)
-                    g2.color = accent
-                    g2.drawRoundRect(cx, y + StudioTheme.s(5), cw, ch, arc, arc)
+                    val cw = ((clip.buffer.durationSeconds / totalSec) * usableW).toInt().coerceAtLeast(StudioTheme.s(18))
+                    val cy = y + StudioTheme.s(5)
+                    val ch = (laneH - StudioTheme.s(12)).coerceAtLeast(StudioTheme.s(20))
+                    g2.color = StudioTheme.withAlpha(accent, if (track.isMuted) 28 else 72)
+                    g2.fillRoundRect(cx, cy, cw, ch, arc, arc)
+
+                    // Waveform peak rendering inside clip
+                    val src = clip.buffer.samples
+                    val channels = clip.buffer.channels.coerceAtLeast(1)
+                    val frames = clip.buffer.frameCount
+                    if (frames > 0 && cw > 6) {
+                        val bins = (cw / 2).coerceIn(8, 220)
+                        val midY = cy + ch / 2f
+                        val halfH = ch * 0.42f
+                        g2.color = StudioTheme.withAlpha(accent, if (track.isMuted) 90 else 220)
+                        val stepX = cw.toFloat() / bins
+                        for (b in 0 until bins) {
+                            val s0 = (b.toLong() * frames / bins).toInt()
+                            val s1 = (((b + 1).toLong() * frames / bins).toInt()).coerceIn(s0 + 1, frames)
+                            var peak = 0f
+                            val stride = kotlin.math.max(1, (s1 - s0) / 16)
+                            var f = s0
+                            while (f < s1) {
+                                val v = kotlin.math.abs(src[(f * channels).coerceAtMost(src.lastIndex)])
+                                if (v > peak) peak = v
+                                f += stride
+                            }
+                            val wx = (cx + b * stepX + stepX * 0.5f).toInt()
+                            val wy = (peak.coerceIn(0f, 1f) * halfH).toInt()
+                            g2.drawLine(wx, (midY - wy).toInt(), wx, (midY + wy).toInt())
+                        }
+                    }
+
+                    g2.color = if (track.isMuted) StudioTheme.TextMuted else accent
+                    g2.drawRoundRect(cx, cy, cw, ch, arc, arc)
                     g2.color = StudioTheme.ObsidianChassis
+                    g2.fillRoundRect(cx + StudioTheme.s(3), cy + StudioTheme.s(2), (cw - StudioTheme.s(6)).coerceAtMost(StudioTheme.s(98)), StudioTheme.s(14), 4, 4)
+                    g2.color = StudioTheme.TextPrimary
                     g2.font = StudioTheme.LabelFont
-                    g2.drawString(clip.label.take(12), cx + StudioTheme.s(6), textY)
+                    g2.drawString(clip.label.take(12), cx + StudioTheme.s(6), cy + StudioTheme.s(13))
                 }
             }
 

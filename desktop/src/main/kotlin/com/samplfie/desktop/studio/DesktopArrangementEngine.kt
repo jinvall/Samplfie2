@@ -119,6 +119,14 @@ data class DesktopLoopRefinerState(
     val statusNote: String = "LOAD A LOOP SLOT OR SEND DECK AUDIO TO REFINE"
 )
 
+enum class DesktopSequencerPreset(val label: String) {
+    FOUR_ON_FLOOR("4/4"),
+    TRAP("TRAP"),
+    BOOM_BAP("BOOM"),
+    BREAKBEAT("BREAK"),
+    CLEAR("CLEAR")
+}
+
 data class DesktopSequencerLane(
     val id: Int,
     val name: String,
@@ -126,14 +134,17 @@ data class DesktopSequencerLane(
     val steps: BooleanArray = BooleanArray(16),
     val isMuted: Boolean = false,
     val volume: Float = 0.85f,
-    val isSampleLocked: Boolean = false
+    val isSampleLocked: Boolean = false,
+    val isSolo: Boolean = false,
+    val stepVelocities: FloatArray = FloatArray(16) { 0.9f }
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is DesktopSequencerLane) return false
         return id == other.id && name == other.name && buffer == other.buffer &&
-            isMuted == other.isMuted && volume == other.volume &&
-            isSampleLocked == other.isSampleLocked && steps.contentEquals(other.steps)
+            isMuted == other.isMuted && isSolo == other.isSolo && volume == other.volume &&
+            isSampleLocked == other.isSampleLocked && steps.contentEquals(other.steps) &&
+            stepVelocities.contentEquals(other.stepVelocities)
     }
 
     override fun hashCode(): Int {
@@ -142,8 +153,10 @@ data class DesktopSequencerLane(
         r = 31 * r + buffer.hashCode()
         r = 31 * r + steps.contentHashCode()
         r = 31 * r + isMuted.hashCode()
+        r = 31 * r + isSolo.hashCode()
         r = 31 * r + volume.hashCode()
         r = 31 * r + isSampleLocked.hashCode()
+        r = 31 * r + stepVelocities.contentHashCode()
         return r
     }
 }
@@ -155,7 +168,8 @@ data class DesktopSequencerState(
     val bpm: Float = 124f,
     val swing: Float = 0.08f,
     val companionOverdubRx: Boolean = true,
-    val companionStepCursor: Int = 0
+    val companionStepCursor: Int = 0,
+    val canUndoPattern: Boolean = false
 ) {
     companion object {
         fun defaultLanes(): List<DesktopSequencerLane> {
@@ -186,7 +200,8 @@ data class DesktopTimelineTrack(
     val clips: List<DesktopTimelineClip> = emptyList(),
     val isMuted: Boolean = false,
     val isSolo: Boolean = false,
-    val gain: Float = 0.9f
+    val gain: Float = 0.9f,
+    val pan: Float = 0f
 )
 
 data class DesktopTimelineState(
@@ -198,7 +213,8 @@ data class DesktopTimelineState(
     ),
     val isPlaying: Boolean = false,
     val playheadSec: Float = 0f,
-    val totalDurationSec: Float = 8.0f
+    val totalDurationSec: Float = 8.0f,
+    val snapToBeat: Boolean = true
 )
 
 data class DesktopSyncedPlayheadState(
@@ -546,26 +562,59 @@ class DesktopArrangementEngine {
         _sequencerState.value = _sequencerState.value.copy(lanes = updated)
     }
 
+    private fun pushPatternUndo(state: DesktopSequencerState) {
+        if (patternUndoStack.size >= 24) patternUndoStack.removeFirst()
+        patternUndoStack.addLast(state.lanes.map { it.steps.copyOf() to it.stepVelocities.copyOf() })
+    }
+
     fun toggleSequencerStep(laneId: Int, stepIndex: Int) {
         if (stepIndex !in 0 until 16) return
-        val updated = _sequencerState.value.lanes.map { lane ->
+        val cur = _sequencerState.value
+        pushPatternUndo(cur)
+        val updated = cur.lanes.map { lane ->
             if (lane.id == laneId) {
                 val copy = lane.steps.copyOf()
                 copy[stepIndex] = !copy[stepIndex]
                 lane.copy(steps = copy)
             } else lane
         }
-        _sequencerState.value = _sequencerState.value.copy(lanes = updated)
+        _sequencerState.value = cur.copy(lanes = updated, canUndoPattern = patternUndoStack.isNotEmpty())
+    }
+
+    fun cycleSequencerStepVelocity(laneId: Int, stepIndex: Int) {
+        if (stepIndex !in 0 until 16) return
+        val cur = _sequencerState.value
+        pushPatternUndo(cur)
+        val updated = cur.lanes.map { lane ->
+            if (lane.id == laneId) {
+                val copySteps = lane.steps.copyOf()
+                val copyVel = lane.stepVelocities.copyOf()
+                if (!copySteps[stepIndex]) {
+                    copySteps[stepIndex] = true
+                    copyVel[stepIndex] = 0.9f
+                } else {
+                    copyVel[stepIndex] = when {
+                        copyVel[stepIndex] < 0.65f -> 0.8f
+                        copyVel[stepIndex] < 0.9f -> 1.0f
+                        else -> 0.48f
+                    }
+                }
+                lane.copy(steps = copySteps, stepVelocities = copyVel)
+            } else lane
+        }
+        _sequencerState.value = cur.copy(lanes = updated, canUndoPattern = patternUndoStack.isNotEmpty())
     }
 
     fun applySequencerPatternMask(laneId: Int, stepMask: Int) {
-        val updated = _sequencerState.value.lanes.map { lane ->
+        val cur = _sequencerState.value
+        pushPatternUndo(cur)
+        val updated = cur.lanes.map { lane ->
             if (lane.id == laneId) {
                 val steps = BooleanArray(16) { i -> ((stepMask shr i) and 1) == 1 }
                 lane.copy(steps = steps)
             } else lane
         }
-        _sequencerState.value = _sequencerState.value.copy(lanes = updated)
+        _sequencerState.value = cur.copy(lanes = updated, canUndoPattern = patternUndoStack.isNotEmpty())
     }
 
     fun toggleSequencerLaneMute(laneId: Int) {
@@ -575,11 +624,35 @@ class DesktopArrangementEngine {
         _sequencerState.value = _sequencerState.value.copy(lanes = updated)
     }
 
+    fun toggleSequencerLaneSolo(laneId: Int) {
+        val updated = _sequencerState.value.lanes.map { lane ->
+            if (lane.id == laneId) lane.copy(isSolo = !lane.isSolo) else lane
+        }
+        _sequencerState.value = _sequencerState.value.copy(lanes = updated)
+    }
+
+    fun setSequencerLaneVolume(laneId: Int, volume: Float) {
+        val clamped = volume.coerceIn(0f, 1.2f)
+        val updated = _sequencerState.value.lanes.map { lane ->
+            if (lane.id == laneId) lane.copy(volume = clamped) else lane
+        }
+        _sequencerState.value = _sequencerState.value.copy(lanes = updated)
+    }
+
+    fun clearSequencerLane(laneId: Int) {
+        val cur = _sequencerState.value
+        pushPatternUndo(cur)
+        val updated = cur.lanes.map { lane ->
+            if (lane.id == laneId) lane.copy(steps = BooleanArray(16)) else lane
+        }
+        _sequencerState.value = cur.copy(lanes = updated, canUndoPattern = patternUndoStack.isNotEmpty())
+    }
+
     fun setSequencerSwing(swing: Float) {
         _sequencerState.value = _sequencerState.value.copy(swing = swing.coerceIn(0f, 0.45f))
     }
 
-    private val patternUndoStack = ArrayDeque<List<BooleanArray>>()
+    private val patternUndoStack = ArrayDeque<List<Pair<BooleanArray, FloatArray>>>()
 
     fun toggleCompanionOverdubRx() {
         val cur = _sequencerState.value
@@ -590,7 +663,7 @@ class DesktopArrangementEngine {
         val cur = _sequencerState.value
         if (!cur.companionOverdubRx) return
         val step = if (cur.isPlaying) cur.currentStep else cur.companionStepCursor
-        patternUndoStack.addLast(cur.lanes.map { it.steps.copyOf() })
+        pushPatternUndo(cur)
         val updated = cur.lanes.map { lane ->
             if (lane.id == laneId) {
                 val copy = lane.steps.copyOf()
@@ -600,7 +673,8 @@ class DesktopArrangementEngine {
         }
         _sequencerState.value = cur.copy(
             lanes = updated,
-            companionStepCursor = (step + 1) % 16
+            companionStepCursor = (step + 1) % 16,
+            canUndoPattern = patternUndoStack.isNotEmpty()
         )
     }
 
@@ -608,16 +682,83 @@ class DesktopArrangementEngine {
         val prev = patternUndoStack.removeLastOrNull() ?: return
         val cur = _sequencerState.value
         val restored = cur.lanes.mapIndexed { idx, lane ->
-            lane.copy(steps = prev.getOrElse(idx) { lane.steps })
+            val saved = prev.getOrNull(idx)
+            if (saved != null) lane.copy(steps = saved.first, stepVelocities = saved.second) else lane
         }
-        _sequencerState.value = cur.copy(lanes = restored)
+        _sequencerState.value = cur.copy(lanes = restored, canUndoPattern = patternUndoStack.isNotEmpty())
     }
 
     fun clearSequencerPattern() {
         val cur = _sequencerState.value
-        patternUndoStack.addLast(cur.lanes.map { it.steps.copyOf() })
+        pushPatternUndo(cur)
         val cleared = cur.lanes.map { it.copy(steps = BooleanArray(16)) }
-        _sequencerState.value = cur.copy(lanes = cleared, companionStepCursor = 0)
+        _sequencerState.value = cur.copy(
+            lanes = cleared,
+            companionStepCursor = 0,
+            canUndoPattern = patternUndoStack.isNotEmpty()
+        )
+    }
+
+    fun applyEuclideanFill(laneId: Int, hits: Int = 5) {
+        val cur = _sequencerState.value
+        pushPatternUndo(cur)
+        val k = hits.coerceIn(1, 16)
+        val steps = BooleanArray(16)
+        var bucket = 0
+        for (i in 0 until 16) {
+            bucket += k
+            if (bucket >= 16) {
+                bucket -= 16
+                steps[(i + 1) % 16] = true
+            }
+        }
+        val finalSteps = if (k in 1..15 && !steps[0]) {
+            val firstOn = steps.indexOfFirst { it }.coerceAtLeast(0)
+            BooleanArray(16) { i -> steps[(i + firstOn) % 16] }
+        } else steps
+        val updated = cur.lanes.map { if (it.id == laneId) it.copy(steps = finalSteps) else it }
+        _sequencerState.value = cur.copy(lanes = updated, canUndoPattern = patternUndoStack.isNotEmpty())
+    }
+
+    fun applySequencerPreset(preset: DesktopSequencerPreset) {
+        val cur = _sequencerState.value
+        pushPatternUndo(cur)
+        val updated = cur.lanes.map { lane ->
+            val s = BooleanArray(16)
+            val v = FloatArray(16) { 0.9f }
+            when (preset) {
+                DesktopSequencerPreset.FOUR_ON_FLOOR -> when (lane.id) {
+                    0 -> listOf(0, 10).forEach { s[it] = true }
+                    1 -> listOf(0, 4, 8, 12).forEach { s[it] = true; v[it] = 1.0f }
+                    2 -> listOf(4, 12).forEach { s[it] = true; v[it] = 0.92f }
+                    3 -> { listOf(2, 6, 10, 14).forEach { s[it] = true; v[it] = 0.95f }; listOf(0, 4, 8, 12).forEach { s[it] = true; v[it] = 0.45f } }
+                }
+                DesktopSequencerPreset.TRAP -> when (lane.id) {
+                    0 -> listOf(0, 6, 14).forEach { s[it] = true; v[it] = 0.88f }
+                    1 -> listOf(0, 7, 10).forEach { s[it] = true; v[it] = 1.0f }
+                    2 -> listOf(4, 12).forEach { s[it] = true; v[it] = 0.95f }
+                    3 -> for (i in 0 until 16) {
+                        s[i] = true
+                        v[i] = if (i in 12..15) 0.55f + (i - 12) * 0.12f else if (i % 2 == 0) 0.85f else 0.55f
+                    }
+                }
+                DesktopSequencerPreset.BOOM_BAP -> when (lane.id) {
+                    0 -> listOf(0, 13).forEach { s[it] = true; v[it] = 0.88f }
+                    1 -> listOf(0, 3, 8, 10).forEach { s[it] = true; v[it] = 0.98f }
+                    2 -> listOf(4, 12).forEach { s[it] = true; v[it] = 0.95f }
+                    3 -> listOf(0, 2, 4, 6, 8, 10, 12, 14).forEach { s[it] = true; v[it] = if (it % 4 == 0) 0.85f else 0.6f }
+                }
+                DesktopSequencerPreset.BREAKBEAT -> when (lane.id) {
+                    0 -> listOf(0, 6, 11).forEach { s[it] = true; v[it] = 0.86f }
+                    1 -> listOf(0, 10).forEach { s[it] = true; v[it] = 1.0f }
+                    2 -> { listOf(4, 12).forEach { s[it] = true; v[it] = 0.95f }; listOf(7, 9, 15).forEach { s[it] = true; v[it] = 0.52f } }
+                    3 -> listOf(0, 2, 4, 6, 8, 10, 12, 14).forEach { s[it] = true; v[it] = if (it % 4 == 2) 0.9f else 0.58f }
+                }
+                DesktopSequencerPreset.CLEAR -> Unit
+            }
+            lane.copy(steps = s, stepVelocities = v)
+        }
+        _sequencerState.value = cur.copy(lanes = updated, canUndoPattern = patternUndoStack.isNotEmpty())
     }
 
     fun toggleSequencerPlayback() {
@@ -643,14 +784,17 @@ class DesktopArrangementEngine {
                     val swingFactor = if (step % 2 == 1) 1f + state.swing else 1f - state.swing * 0.5f
                     val stepFrames = max(256, (baseStepSec * swingFactor * sr).toInt())
                     val stepAudio = FloatArray(stepFrames)
+                    val hasSolo = state.lanes.any { it.isSolo }
 
                     for (lane in state.lanes) {
-                        if (!lane.isMuted && lane.steps[step]) {
+                        if (!lane.isMuted && (!hasSolo || lane.isSolo) && lane.steps[step]) {
                             val mono = if (lane.buffer.sampleRate != sr || lane.buffer.channels != 1) {
                                 lane.buffer.convertChannels(1).resample(sr)
                             } else lane.buffer
+                            val vel = lane.stepVelocities.getOrElse(step) { 0.9f }
+                            val gainMul = lane.volume * vel
                             val n = min(stepFrames, mono.frameCount)
-                            for (i in 0 until n) stepAudio[i] += mono.samples[i] * lane.volume
+                            for (i in 0 until n) stepAudio[i] += mono.samples[i] * gainMul
                         }
                     }
 
@@ -685,14 +829,17 @@ class DesktopArrangementEngine {
         val totalSteps = 16 * bars.coerceIn(1, 4)
         val totalFrames = stepFrames * totalSteps
         val mix = FloatArray(totalFrames)
+        val hasSolo = state.lanes.any { it.isSolo }
         for (stepIdx in 0 until totalSteps) {
             val patStep = stepIdx % 16
             val startFrame = stepIdx * stepFrames
             for (lane in state.lanes) {
-                if (!lane.isMuted && lane.steps[patStep]) {
+                if (!lane.isMuted && (!hasSolo || lane.isSolo) && lane.steps[patStep]) {
                     val mono = lane.buffer.convertChannels(1).resample(sampleRate)
+                    val vel = lane.stepVelocities.getOrElse(patStep) { 0.9f }
+                    val gainMul = lane.volume * vel
                     val endFrame = min(totalFrames, startFrame + mono.frameCount)
-                    for (f in startFrame until endFrame) mix[f] += mono.samples[f - startFrame] * lane.volume
+                    for (f in startFrame until endFrame) mix[f] += mono.samples[f - startFrame] * gainMul
                 }
             }
         }
@@ -821,6 +968,85 @@ class DesktopArrangementEngine {
         _timelineState.value = _timelineState.value.copy(tracks = updated)
     }
 
+    fun toggleTimelineSnapToBeat() {
+        val cur = _timelineState.value
+        _timelineState.value = cur.copy(snapToBeat = !cur.snapToBeat)
+    }
+
+    fun snapSecToBeat(sec: Float): Float {
+        if (!_timelineState.value.snapToBeat) return sec.coerceAtLeast(0f)
+        val beatSec = 60f / _syncedPlayhead.value.bpm.coerceIn(60f, 180f)
+        val snapped = kotlin.math.round(sec / beatSec) * beatSec
+        return snapped.coerceAtLeast(0f)
+    }
+
+    fun setTimelineTrackGain(trackId: Int, gain: Float) {
+        val clamped = gain.coerceIn(0f, 1.5f)
+        val updated = _timelineState.value.tracks.map { t -> if (t.id == trackId) t.copy(gain = clamped) else t }
+        _timelineState.value = _timelineState.value.copy(tracks = updated)
+    }
+
+    fun setTimelineTrackPan(trackId: Int, pan: Float) {
+        val clamped = pan.coerceIn(-1f, 1f)
+        val updated = _timelineState.value.tracks.map { t -> if (t.id == trackId) t.copy(pan = clamped) else t }
+        _timelineState.value = _timelineState.value.copy(tracks = updated)
+    }
+
+    fun clearTimelineTrack(trackId: Int) {
+        val updated = _timelineState.value.tracks.map { t -> if (t.id == trackId) t.copy(clips = emptyList()) else t }
+        val maxEnd = updated.flatMap { it.clips }.maxOfOrNull { it.startTimeSec + it.buffer.durationSeconds } ?: 8f
+        _timelineState.value = _timelineState.value.copy(tracks = updated, totalDurationSec = max(8f, maxEnd + 1f))
+    }
+
+    fun duplicateTimelineClip(trackId: Int, clipId: String) {
+        val updated = _timelineState.value.tracks.map { t ->
+            if (t.id == trackId) {
+                val src = t.clips.firstOrNull { it.id == clipId } ?: return@map t
+                val rawStart = src.startTimeSec + src.buffer.durationSeconds
+                val dup = src.copy(
+                    id = "clip_${System.nanoTime()}",
+                    buffer = src.buffer.copy(samples = src.buffer.samples.copyOf()),
+                    startTimeSec = if (_timelineState.value.snapToBeat) snapSecToBeat(rawStart).coerceAtLeast(src.startTimeSec + 0.1f) else rawStart
+                )
+                t.copy(clips = t.clips + dup)
+            } else t
+        }
+        val maxEnd = updated.flatMap { it.clips }.maxOfOrNull { it.startTimeSec + it.buffer.durationSeconds } ?: 8f
+        _timelineState.value = _timelineState.value.copy(tracks = updated, totalDurationSec = max(8f, maxEnd + 1f))
+    }
+
+    fun splitTimelineClipAtPlayhead(trackId: Int, clipId: String, splitSec: Float): Boolean {
+        var didSplit = false
+        val updated = _timelineState.value.tracks.map { t ->
+            if (t.id == trackId) {
+                val nextClips = mutableListOf<DesktopTimelineClip>()
+                for (clip in t.clips) {
+                    if (clip.id == clipId) {
+                        val relSec = splitSec - clip.startTimeSec
+                        val dur = clip.buffer.durationSeconds
+                        if (relSec > 0.05f && relSec < dur - 0.05f) {
+                            val frac = (relSec / dur).coerceIn(0.01f, 0.99f)
+                            val leftBuf = clip.buffer.extractSelection(0f, frac).copy(name = "${clip.label} A".take(18))
+                            val rightBuf = clip.buffer.extractSelection(frac, 1f).copy(name = "${clip.label} B".take(18))
+                            nextClips.add(clip.copy(id = "clip_${System.nanoTime()}_a", label = leftBuf.name, buffer = leftBuf))
+                            nextClips.add(clip.copy(id = "clip_${System.nanoTime()}_b", label = rightBuf.name, buffer = rightBuf, startTimeSec = splitSec))
+                            didSplit = true
+                        } else {
+                            nextClips.add(clip)
+                        }
+                    } else {
+                        nextClips.add(clip)
+                    }
+                }
+                t.copy(clips = nextClips)
+            } else t
+        }
+        if (didSplit) {
+            _timelineState.value = _timelineState.value.copy(tracks = updated)
+        }
+        return didSplit
+    }
+
     fun toggleTimelinePlayback() {
         if (timelineRunning.get()) stopTimeline() else startTimeline()
     }
@@ -835,15 +1061,16 @@ class DesktopArrangementEngine {
 
         timelineThread = thread(isDaemon = true, name = "SamplfieDesktopTimeline") {
             val sr = mixdown.sampleRate
+            val ch = mixdown.channels.coerceIn(1, 2)
             var line: SourceDataLine? = null
             try {
-                line = openMonoOutputLine(sr, 2048)
+                line = openOutputLine(sr, ch, 2048 * ch)
                 val chunkFrames = 1024
                 var cursor = (_timelineState.value.playheadSec * sr).toInt().coerceIn(0, max(0, mixdown.frameCount - 1))
                 while (timelineRunning.get() && cursor < mixdown.frameCount) {
                     val count = min(chunkFrames, mixdown.frameCount - cursor)
                     val gain = effectiveMasterGain()
-                    val slice = mixdown.samples.copyOfRange(cursor, cursor + count)
+                    val slice = mixdown.samples.copyOfRange(cursor * ch, (cursor + count) * ch)
                     if (gain < 0.999f) {
                         for (i in slice.indices) slice[i] = (slice[i] * gain).coerceIn(-1f, 1f)
                     }
@@ -875,22 +1102,48 @@ class DesktopArrangementEngine {
         if (activeTracks.isEmpty()) return DesktopAudioBuffer(FloatArray(0), sampleRate, 1, "Timeline Empty")
         val maxEndSec = activeTracks.flatMap { it.clips }.maxOfOrNull { it.startTimeSec + it.buffer.durationSeconds } ?: 1f
         val totalFrames = max(1, (maxEndSec * sampleRate).toInt())
-        val mix = FloatArray(totalFrames)
+        val needsStereo = activeTracks.any { kotlin.math.abs(it.pan) >= 0.02f }
+
+        if (!needsStereo) {
+            val mix = FloatArray(totalFrames)
+            for (track in activeTracks) {
+                for (clip in track.clips) {
+                    val mono = clip.buffer.convertChannels(1).resample(sampleRate)
+                    val startFrame = (clip.startTimeSec * sampleRate).toInt().coerceAtLeast(0)
+                    val endFrame = min(totalFrames, startFrame + mono.frameCount)
+                    for (f in startFrame until endFrame) mix[f] += mono.samples[f - startFrame] * track.gain
+                }
+            }
+            for (i in mix.indices) mix[i] = mix[i].coerceIn(-1f, 1f)
+            return DesktopAudioBuffer(mix, sampleRate, 1, "Timeline Mixdown")
+        }
+
+        val mix = FloatArray(totalFrames * 2)
         for (track in activeTracks) {
+            val pan = track.pan.coerceIn(-1f, 1f)
+            val leftGain = min(1f, 1f - pan) * track.gain
+            val rightGain = min(1f, 1f + pan) * track.gain
             for (clip in track.clips) {
                 val mono = clip.buffer.convertChannels(1).resample(sampleRate)
                 val startFrame = (clip.startTimeSec * sampleRate).toInt().coerceAtLeast(0)
                 val endFrame = min(totalFrames, startFrame + mono.frameCount)
-                for (f in startFrame until endFrame) mix[f] += mono.samples[f - startFrame] * track.gain
+                for (f in startFrame until endFrame) {
+                    val s = mono.samples[f - startFrame]
+                    mix[f * 2] += s * leftGain
+                    mix[f * 2 + 1] += s * rightGain
+                }
             }
         }
         for (i in mix.indices) mix[i] = mix[i].coerceIn(-1f, 1f)
-        return DesktopAudioBuffer(mix, sampleRate, 1, "Timeline Mixdown")
+        return DesktopAudioBuffer(mix, sampleRate, 2, "Timeline Mixdown (Stereo)")
     }
 
-    private fun openMonoOutputLine(sampleRate: Int, bufBytes: Int): SourceDataLine? {
+    private fun openMonoOutputLine(sampleRate: Int, bufBytes: Int): SourceDataLine? =
+        openOutputLine(sampleRate, 1, bufBytes)
+
+    private fun openOutputLine(sampleRate: Int, channels: Int, bufBytes: Int): SourceDataLine? {
         return runCatching {
-            val fmt = AudioFormat(sampleRate.toFloat(), 16, 1, true, false)
+            val fmt = AudioFormat(sampleRate.toFloat(), 16, channels, true, false)
             val info = DataLine.Info(SourceDataLine::class.java, fmt)
             if (!AudioSystem.isLineSupported(info)) return null
             (AudioSystem.getLine(info) as SourceDataLine).apply {

@@ -191,6 +191,8 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
     private val pluginRepo = AndroidPluginRepository(File(appContext.filesDir, "plugins"))
 
     private val undoStack = ArrayDeque<AudioBuffer>()
+    private val redoStack = ArrayDeque<AudioBuffer>()
+    private var clipboardBuffer: AudioBuffer? = null
     private var fxRenderJob: Job? = null
     private var stemJob: Job? = null
     private val rigSaveMutex = Mutex()
@@ -661,6 +663,7 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
         if (end - start <= 0.01f) return
 
         undoStack.addLast(currentDry)
+        redoStack.clear()
         val extracted = currentDry.extractSelection(start, end)
         val keepLoop = playbackEngine.state.value.isPlaying && playbackEngine.state.value.isLooping
         if (!keepLoop) {
@@ -671,11 +674,121 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
             selectionStart = 0f,
             selectionEnd = 1f,
             canUndo = undoStack.isNotEmpty(),
+            canRedo = false,
             statusBanner = "EXTRACTED ${"%.2f".format(extracted.durationSeconds)}s${if (keepLoop) " • LOOP PERSISTING" else ""}"
         )
         playbackEngine.setSelectionBounds(0f, 1f, _editorState.value.playSelectionOnly)
         studioEngine.setSequencerSampleIfUnlocked(0, extracted)
         reprocessFxChain(extracted, preserveLoopPlayback = keepLoop)
+    }
+
+    fun snapSelectionToZeroCrossing() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        val s = currentDry.snapFractionToZeroCrossing(_editorState.value.selectionStart)
+        val e = currentDry.snapFractionToZeroCrossing(_editorState.value.selectionEnd).coerceAtLeast((s + 0.02f).coerceAtMost(1f))
+        updateSelection(s, e)
+        _editorState.value = _editorState.value.copy(statusBanner = "SNAPPED SELECTION TO ZERO-CROSSINGS")
+    }
+
+    fun copySelectionToClipboard() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        val clip = currentDry.extractSelection(_editorState.value.selectionStart, _editorState.value.selectionEnd)
+        clipboardBuffer = clip
+        _editorState.value = _editorState.value.copy(
+            hasClipboard = true,
+            clipboardDurationSec = clip.durationSeconds,
+            statusBanner = "COPIED ${"%.2f".format(clip.durationSeconds)}s TO CLIPBOARD"
+        )
+    }
+
+    fun cutSelectionToClipboard() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        val s = _editorState.value.selectionStart
+        val e = _editorState.value.selectionEnd
+        val clip = currentDry.extractSelection(s, e)
+        clipboardBuffer = clip
+        val next = currentDry.deleteSelection(s, e)
+        _editorState.value = _editorState.value.copy(
+            hasClipboard = true,
+            clipboardDurationSec = clip.durationSeconds,
+            selectionStart = 0f,
+            selectionEnd = 1f
+        )
+        playbackEngine.setSelectionBounds(0f, 1f, _editorState.value.playSelectionOnly)
+        mutateDryBufferWithUndo(next, "CUT ${"%.2f".format(clip.durationSeconds)}s TO CLIPBOARD")
+    }
+
+    fun pasteClipboardAtSelection() {
+        val clip = clipboardBuffer ?: return
+        val currentDry = _editorState.value.dryBuffer ?: run {
+            loadNewRawBuffer(clip.copy(name = clip.name), "PASTED ${"%.2f".format(clip.durationSeconds)}s TO DECK")
+            return
+        }
+        val insertPos = _editorState.value.selectionStart
+        val next = currentDry.insertBufferAt(insertPos, clip)
+        _editorState.value = _editorState.value.copy(selectionStart = 0f, selectionEnd = 1f)
+        playbackEngine.setSelectionBounds(0f, 1f, _editorState.value.playSelectionOnly)
+        mutateDryBufferWithUndo(next, "PASTED ${"%.2f".format(clip.durationSeconds)}s AT ${(insertPos * currentDry.durationSeconds).let { "%.2f".format(it) }}s")
+    }
+
+    fun deleteSelection() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        val next = currentDry.deleteSelection(_editorState.value.selectionStart, _editorState.value.selectionEnd)
+        if (next === currentDry || next.frameCount == currentDry.frameCount) return
+        _editorState.value = _editorState.value.copy(selectionStart = 0f, selectionEnd = 1f)
+        playbackEngine.setSelectionBounds(0f, 1f, _editorState.value.playSelectionOnly)
+        mutateDryBufferWithUndo(next, "DELETED SELECTION (${"%.2f".format(next.durationSeconds)}s LEFT)")
+    }
+
+    fun silenceSelection() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        val next = currentDry.silenceSelection(_editorState.value.selectionStart, _editorState.value.selectionEnd)
+        mutateDryBufferWithUndo(next, "SILENCED SELECTION")
+    }
+
+    fun reverseDeck() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        mutateDryBufferWithUndo(currentDry.reversed(), "REVERSED DECK SIGNAL")
+    }
+
+    fun normalizeDeck() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        mutateDryBufferWithUndo(currentDry.normalizePeak(0.966f), "NORMALIZED TO -0.3 dBFS")
+    }
+
+    fun removeDcOffsetDeck() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        mutateDryBufferWithUndo(currentDry.removeDcOffset(), "REMOVED DC OFFSET")
+    }
+
+    fun invertPhaseDeck() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        mutateDryBufferWithUndo(
+            currentDry.invertPhase(_editorState.value.selectionStart, _editorState.value.selectionEnd),
+            "INVERTED PHASE (180°)"
+        )
+    }
+
+    fun trimSilenceDeck() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        val trimmed = currentDry.trimSilence(thresholdLinear = 0.015f, padMs = 15f)
+        _editorState.value = _editorState.value.copy(selectionStart = 0f, selectionEnd = 1f)
+        playbackEngine.setSelectionBounds(0f, 1f, _editorState.value.playSelectionOnly)
+        mutateDryBufferWithUndo(trimmed, "AUTO-TRIMMED SILENCE (${"%.2f".format(trimmed.durationSeconds)}s)")
+    }
+
+    fun setDeckAmplifyDb(db: Float) {
+        _editorState.value = _editorState.value.copy(amplifyDb = db.coerceIn(-24f, 24f))
+    }
+
+    fun applyDeckAmplify() {
+        val currentDry = _editorState.value.dryBuffer ?: return
+        val db = _editorState.value.amplifyDb.coerceIn(-24f, 24f)
+        val sign = if (db >= 0f) "+" else ""
+        mutateDryBufferWithUndo(
+            currentDry.amplifySelectionDb(_editorState.value.selectionStart, _editorState.value.selectionEnd, db),
+            "AMPLIFIED SELECTION ${sign}${"%.1f".format(db)} dB"
+        )
     }
 
     fun setDeckFades(fadeInMs: Float, fadeOutMs: Float) {
@@ -696,7 +809,9 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun undoExtraction() {
+        val currentDry = _editorState.value.dryBuffer
         val prev = undoStack.removeLastOrNull() ?: return
+        if (currentDry != null) redoStack.addLast(currentDry)
         val keepLoop = playbackEngine.state.value.isPlaying && playbackEngine.state.value.isLooping
         if (!keepLoop) {
             playbackEngine.stop()
@@ -706,16 +821,39 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
             selectionStart = 0f,
             selectionEnd = 1f,
             canUndo = undoStack.isNotEmpty(),
-            statusBanner = if (keepLoop) "RESTORED PREVIOUS EDIT (LOOP ACTIVE)" else "RESTORED PREVIOUS EDIT"
+            canRedo = redoStack.isNotEmpty(),
+            statusBanner = if (keepLoop) "UNDID EDIT (LOOP ACTIVE)" else "UNDID EDIT"
         )
         playbackEngine.setSelectionBounds(0f, 1f, _editorState.value.playSelectionOnly)
         studioEngine.setSequencerSampleIfUnlocked(0, prev)
         reprocessFxChain(prev, preserveLoopPlayback = keepLoop)
     }
 
+    fun redoEdit() {
+        val currentDry = _editorState.value.dryBuffer
+        val next = redoStack.removeLastOrNull() ?: return
+        if (currentDry != null) undoStack.addLast(currentDry)
+        val keepLoop = playbackEngine.state.value.isPlaying && playbackEngine.state.value.isLooping
+        if (!keepLoop) {
+            playbackEngine.stop()
+        }
+        _editorState.value = _editorState.value.copy(
+            dryBuffer = next,
+            selectionStart = 0f,
+            selectionEnd = 1f,
+            canUndo = undoStack.isNotEmpty(),
+            canRedo = redoStack.isNotEmpty(),
+            statusBanner = if (keepLoop) "REDID EDIT (LOOP ACTIVE)" else "REDID EDIT"
+        )
+        playbackEngine.setSelectionBounds(0f, 1f, _editorState.value.playSelectionOnly)
+        studioEngine.setSequencerSampleIfUnlocked(0, next)
+        reprocessFxChain(next, preserveLoopPlayback = keepLoop)
+    }
+
     fun resetToOriginalTake() {
         val raw = _editorState.value.rawBuffer ?: return
         undoStack.clear()
+        redoStack.clear()
         val keepLoop = playbackEngine.state.value.isPlaying && playbackEngine.state.value.isLooping
         if (!keepLoop) {
             playbackEngine.stop()
@@ -725,6 +863,7 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
             selectionStart = 0f,
             selectionEnd = 1f,
             canUndo = false,
+            canRedo = false,
             statusBanner = if (keepLoop) "RESET TO ORIGINAL .WAV (LOOP ACTIVE)" else "RESET TO ORIGINAL .WAV"
         )
         playbackEngine.setSelectionBounds(0f, 1f, _editorState.value.playSelectionOnly)
@@ -1067,7 +1206,27 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleSequencerStep(laneId: Int, step: Int) = studioEngine.toggleSequencerStep(laneId, step)
+    fun cycleSequencerStepVelocity(laneId: Int, step: Int) = studioEngine.cycleSequencerStepVelocity(laneId, step)
     fun toggleSequencerLaneMute(laneId: Int) = studioEngine.toggleSequencerLaneMute(laneId)
+    fun toggleSequencerLaneSolo(laneId: Int) = studioEngine.toggleSequencerLaneSolo(laneId)
+    fun setSequencerLaneVolume(laneId: Int, volume: Float) = studioEngine.setSequencerLaneVolume(laneId, volume)
+    fun clearSequencerLane(laneId: Int) = studioEngine.clearSequencerLane(laneId)
+    fun clearSequencerPattern() {
+        studioEngine.clearSequencerPattern()
+        _editorState.value = _editorState.value.copy(statusBanner = "CLEARED SEQUENCER PATTERN")
+    }
+    fun undoSequencerPattern() {
+        studioEngine.undoSequencerPattern()
+        _editorState.value = _editorState.value.copy(statusBanner = "UNDID SEQUENCER EDIT")
+    }
+    fun applySequencerEuclideanFill(laneId: Int, hits: Int = 5) {
+        studioEngine.applyEuclideanFill(laneId, hits)
+        _editorState.value = _editorState.value.copy(statusBanner = "EUCLIDEAN FILL ($hits/16) -> LANE ${laneId + 1}")
+    }
+    fun applySequencerPreset(preset: com.example.studio.SequencerPreset) {
+        studioEngine.applySequencerPreset(preset)
+        _editorState.value = _editorState.value.copy(statusBanner = "SEQ PRESET: ${preset.label}")
+    }
     fun toggleSequencerPlayback() = studioEngine.toggleSequencerPlayback()
     fun setStudioBpm(bpm: Float) {
         studioEngine.setBpm(bpm)
@@ -1167,9 +1326,10 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
 
     fun addEditorClipToTimeline(trackId: Int) {
         val buf = activeOutputBuffer() ?: return
-        val playhead = studioEngine.timelineState.value.playheadSec
-        studioEngine.addClipToTimeline(trackId, buf, playhead)
-        _editorState.value = _editorState.value.copy(statusBanner = "ADDED CLIP TO TRACK ${trackId + 1}")
+        val rawPlayhead = studioEngine.timelineState.value.playheadSec
+        val startSec = if (studioEngine.timelineState.value.snapToBeat) studioEngine.snapSecToBeat(rawPlayhead) else rawPlayhead
+        studioEngine.addClipToTimeline(trackId, buf, startSec)
+        _editorState.value = _editorState.value.copy(statusBanner = "ADDED CLIP TO TRACK ${trackId + 1} @ ${"%.2f".format(startSec)}s")
     }
 
     fun addLooperMixToTimeline() {
@@ -1184,6 +1344,31 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
         studioEngine.moveTimelineClip(trackId, clipId, clip.startTimeSec + deltaSec)
     }
 
+    fun duplicateTimelineClip(trackId: Int, clipId: String) {
+        studioEngine.duplicateTimelineClip(trackId, clipId)
+        _editorState.value = _editorState.value.copy(statusBanner = "DUPLICATED CLIP ON TRACK ${trackId + 1}")
+    }
+
+    fun splitTimelineClipAtPlayhead(trackId: Int, clipId: String) {
+        val head = if (studioEngine.syncedPlayhead.value.isPlaying) {
+            studioEngine.syncedPlayhead.value.playheadSec
+        } else {
+            studioEngine.timelineState.value.playheadSec
+        }
+        val ok = studioEngine.splitTimelineClipAtPlayhead(trackId, clipId, head)
+        _editorState.value = _editorState.value.copy(
+            statusBanner = if (ok) "SPLIT CLIP AT ${"%.2f".format(head)}s" else "MOVE PLAYHEAD INSIDE CLIP TO SPLIT"
+        )
+    }
+
+    fun clearTimelineTrack(trackId: Int) {
+        studioEngine.clearTimelineTrack(trackId)
+        _editorState.value = _editorState.value.copy(statusBanner = "CLEARED TRACK ${trackId + 1}")
+    }
+
+    fun setTimelineTrackGain(trackId: Int, gain: Float) = studioEngine.setTimelineTrackGain(trackId, gain)
+    fun setTimelineTrackPan(trackId: Int, pan: Float) = studioEngine.setTimelineTrackPan(trackId, pan)
+    fun toggleTimelineSnapToBeat() = studioEngine.toggleTimelineSnapToBeat()
     fun removeTimelineClip(trackId: Int, clipId: String) = studioEngine.removeTimelineClip(trackId, clipId)
     fun toggleTimelineMute(trackId: Int) = studioEngine.toggleTimelineTrackMute(trackId)
     fun toggleTimelineSolo(trackId: Int) = studioEngine.toggleTimelineTrackSolo(trackId)
@@ -2816,6 +3001,7 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
         val currentDry = _editorState.value.dryBuffer
         if (currentDry != null && currentDry.frameCount > 0) {
             undoStack.addLast(currentDry)
+            redoStack.clear()
         }
         val keepLoop = playbackEngine.state.value.isPlaying && playbackEngine.state.value.isLooping
         if (!keepLoop) {
@@ -2824,6 +3010,7 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
         _editorState.value = _editorState.value.copy(
             dryBuffer = nextDry,
             canUndo = undoStack.isNotEmpty(),
+            canRedo = false,
             statusBanner = banner + if (keepLoop) " • LOOP PERSISTING" else ""
         )
         if (report != null) {

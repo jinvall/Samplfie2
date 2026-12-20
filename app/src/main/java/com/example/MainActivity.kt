@@ -650,7 +650,21 @@ fun SamplfieConsoleApp(viewModel: SamplfieViewModel) {
                                 onMonitorGainChange = { viewModel.setMonitorGain(it) },
                                 onMonitorWindowSecChange = { viewModel.setMonitorWindowSec(it) },
                                 onToggleMonitorSyncToDeck = { viewModel.setLiveMonitorSyncToDeck(it) },
-                                onLoadLiveMonitorToDeck = { viewModel.loadLiveMonitorToDeck() }
+                                onLoadLiveMonitorToDeck = { viewModel.loadLiveMonitorToDeck() },
+                                onZeroCrossSnap = { viewModel.snapSelectionToZeroCrossing() },
+                                onCopySelection = { viewModel.copySelectionToClipboard() },
+                                onCutSelection = { viewModel.cutSelectionToClipboard() },
+                                onPasteClipboard = { viewModel.pasteClipboardAtSelection() },
+                                onDeleteSelection = { viewModel.deleteSelection() },
+                                onSilenceSelection = { viewModel.silenceSelection() },
+                                onReverseDeck = { viewModel.reverseDeck() },
+                                onNormalizeDeck = { viewModel.normalizeDeck() },
+                                onRemoveDcDeck = { viewModel.removeDcOffsetDeck() },
+                                onInvertPhaseDeck = { viewModel.invertPhaseDeck() },
+                                onTrimSilenceDeck = { viewModel.trimSilenceDeck() },
+                                onAmplifyDbChange = { viewModel.setDeckAmplifyDb(it) },
+                                onApplyAmplify = { viewModel.applyDeckAmplify() },
+                                onRedo = { viewModel.redoEdit() }
                             )
 
                             StudioSpoke.SAMPLES -> SamplesSpokeScreen(
@@ -753,7 +767,15 @@ fun SamplfieConsoleApp(viewModel: SamplfieViewModel) {
                                 onSendDrumPieceToDeck = { slotId, beater ->
                                     viewModel.sendDrumKitPieceToDeck(slotId, beater)
                                 },
-                                onToggleLaneLock = { viewModel.toggleSequencerLaneLock(it) }
+                                onToggleLaneLock = { viewModel.toggleSequencerLaneLock(it) },
+                                onToggleLaneSolo = { viewModel.toggleSequencerLaneSolo(it) },
+                                onSetLaneVolume = { laneId, vol -> viewModel.setSequencerLaneVolume(laneId, vol) },
+                                onClearLane = { viewModel.clearSequencerLane(it) },
+                                onClearPattern = { viewModel.clearSequencerPattern() },
+                                onUndoPattern = { viewModel.undoSequencerPattern() },
+                                onApplyEuclideanFill = { laneId, hits -> viewModel.applySequencerEuclideanFill(laneId, hits) },
+                                onApplySequencerPreset = { viewModel.applySequencerPreset(it) },
+                                onCycleStepVelocity = { laneId, step -> viewModel.cycleSequencerStepVelocity(laneId, step) }
                             )
 
                             StudioSpoke.TRACKS -> TracksSpokeScreen(
@@ -771,7 +793,13 @@ fun SamplfieConsoleApp(viewModel: SamplfieViewModel) {
                                 onRemoveClip = { trackId, clipId -> viewModel.removeTimelineClip(trackId, clipId) },
                                 onToggleTrackMute = { viewModel.toggleTimelineMute(it) },
                                 onToggleTrackSolo = { viewModel.toggleTimelineSolo(it) },
-                                onBounceTimelineToEditor = { viewModel.bounceTimelineToEditor() }
+                                onBounceTimelineToEditor = { viewModel.bounceTimelineToEditor() },
+                                onSetTrackGain = { trackId, gain -> viewModel.setTimelineTrackGain(trackId, gain) },
+                                onSetTrackPan = { trackId, pan -> viewModel.setTimelineTrackPan(trackId, pan) },
+                                onClearTrack = { viewModel.clearTimelineTrack(it) },
+                                onToggleSnapToBeat = { viewModel.toggleTimelineSnapToBeat() },
+                                onDuplicateClip = { trackId, clipId -> viewModel.duplicateTimelineClip(trackId, clipId) },
+                                onSplitClipAtPlayhead = { trackId, clipId -> viewModel.splitTimelineClipAtPlayhead(trackId, clipId) }
                             )
 
                             StudioSpoke.FX_RACK -> FxRackScreen(

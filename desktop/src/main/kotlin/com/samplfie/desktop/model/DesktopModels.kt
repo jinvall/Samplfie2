@@ -238,6 +238,103 @@ data class DesktopAudioBuffer(
         return copy(samples = out)
     }
 
+    fun deleteSelection(startFraction: Float, endFraction: Float): DesktopAudioBuffer {
+        if (frameCount <= 2 || channels <= 0) return this
+        val lo = min(startFraction, endFraction).coerceIn(0f, 1f)
+        val hi = max(startFraction, endFraction).coerceIn(0f, 1f)
+        val startFrame = (lo * frameCount).toInt().coerceIn(0, frameCount - 1)
+        val endFrame = (hi * frameCount).toInt().coerceIn(startFrame + 1, frameCount)
+        if (startFrame == 0 && endFrame >= frameCount) return this
+        val keepFrames = frameCount - (endFrame - startFrame)
+        if (keepFrames <= 0) return this
+        val out = FloatArray(keepFrames * channels)
+        val headCount = startFrame * channels
+        System.arraycopy(samples, 0, out, 0, headCount)
+        val tailStart = endFrame * channels
+        val tailCount = samples.size - tailStart
+        if (tailCount > 0) System.arraycopy(samples, tailStart, out, headCount, tailCount)
+        return copy(samples = out)
+    }
+
+    fun silenceSelection(startFraction: Float, endFraction: Float): DesktopAudioBuffer {
+        if (frameCount == 0 || channels <= 0) return this
+        val lo = min(startFraction, endFraction).coerceIn(0f, 1f)
+        val hi = max(startFraction, endFraction).coerceIn(0f, 1f)
+        val startFrame = (lo * frameCount).toInt().coerceIn(0, max(0, frameCount - 1))
+        val endFrame = (hi * frameCount).toInt().coerceIn(startFrame + 1, frameCount)
+        val out = samples.copyOf()
+        for (i in startFrame * channels until (endFrame * channels).coerceAtMost(out.size)) {
+            out[i] = 0f
+        }
+        return copy(samples = out)
+    }
+
+    fun insertBufferAt(insertFraction: Float, clip: DesktopAudioBuffer): DesktopAudioBuffer {
+        if (clip.frameCount == 0 || channels <= 0) return this
+        val matched = clip.convertChannels(channels).resample(sampleRate)
+        if (frameCount == 0) return matched.copy(name = name)
+        val insertFrame = (insertFraction.coerceIn(0f, 1f) * frameCount).toInt().coerceIn(0, frameCount)
+        val headCount = insertFrame * channels
+        val tailCount = samples.size - headCount
+        val out = FloatArray(samples.size + matched.samples.size)
+        if (headCount > 0) System.arraycopy(samples, 0, out, 0, headCount)
+        System.arraycopy(matched.samples, 0, out, headCount, matched.samples.size)
+        if (tailCount > 0) System.arraycopy(samples, headCount, out, headCount + matched.samples.size, tailCount)
+        return copy(samples = out)
+    }
+
+    fun amplifySelectionDb(startFraction: Float, endFraction: Float, gainDb: Float): DesktopAudioBuffer {
+        if (frameCount == 0 || channels <= 0) return this
+        val lo = min(startFraction, endFraction).coerceIn(0f, 1f)
+        val hi = max(startFraction, endFraction).coerceIn(0f, 1f)
+        val startFrame = (lo * frameCount).toInt().coerceIn(0, max(0, frameCount - 1))
+        val endFrame = (hi * frameCount).toInt().coerceIn(startFrame + 1, frameCount)
+        val scale = Math.pow(10.0, gainDb.coerceIn(-36f, 24f).toDouble() / 20.0).toFloat()
+        val out = samples.copyOf()
+        for (i in startFrame * channels until (endFrame * channels).coerceAtMost(out.size)) {
+            out[i] = (out[i] * scale).coerceIn(-1f, 1f)
+        }
+        return copy(samples = out)
+    }
+
+    fun invertPhase(startFraction: Float = 0f, endFraction: Float = 1f): DesktopAudioBuffer {
+        if (frameCount == 0 || channels <= 0) return this
+        val lo = min(startFraction, endFraction).coerceIn(0f, 1f)
+        val hi = max(startFraction, endFraction).coerceIn(0f, 1f)
+        val startFrame = (lo * frameCount).toInt().coerceIn(0, max(0, frameCount - 1))
+        val endFrame = (hi * frameCount).toInt().coerceIn(startFrame + 1, frameCount)
+        val out = samples.copyOf()
+        for (i in startFrame * channels until (endFrame * channels).coerceAtMost(out.size)) {
+            out[i] = (-out[i]).coerceIn(-1f, 1f)
+        }
+        return copy(samples = out)
+    }
+
+    fun trimSilence(thresholdLinear: Float = 0.015f, padMs: Float = 15f): DesktopAudioBuffer {
+        if (frameCount <= 2 || channels <= 0) return this
+        var first = -1
+        var last = -1
+        for (f in 0 until frameCount) {
+            var peak = 0f
+            val base = f * channels
+            for (c in 0 until channels) {
+                val a = abs(samples[base + c])
+                if (a > peak) peak = a
+            }
+            if (peak >= thresholdLinear) {
+                if (first == -1) first = f
+                last = f
+            }
+        }
+        if (first == -1 || last <= first) return this
+        val padFrames = ((padMs.coerceAtLeast(0f) / 1000f) * sampleRate).toInt()
+        val startFrame = (first - padFrames).coerceAtLeast(0)
+        val endFrame = (last + 1 + padFrames).coerceAtMost(frameCount)
+        if (startFrame == 0 && endFrame == frameCount) return this
+        val sliced = samples.copyOfRange(startFrame * channels, endFrame * channels)
+        return copy(samples = sliced)
+    }
+
     fun convertChannels(targetChannels: Int): DesktopAudioBuffer {
         val dst = targetChannels.coerceIn(1, 2)
         if (dst == channels) return this

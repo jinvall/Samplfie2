@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.audio.SpectrogramData
 import com.example.audio.SpectrogramPalette
 import com.example.audio.WaveformPeaks
@@ -183,6 +184,7 @@ fun AudioVisualizerPanel(
                     isMasterBypass = isMasterBypass,
                     onSelectionChange = onSelectionChange,
                     onSeekPlayhead = onSeekPlayhead,
+                    durationSec = durationSec,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(144.dp)
@@ -232,6 +234,7 @@ fun AudioVisualizerPanel(
                     isMasterBypass = isMasterBypass,
                     onSelectionChange = onSelectionChange,
                     onSeekPlayhead = onSeekPlayhead,
+                    durationSec = durationSec,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(104.dp)
@@ -268,6 +271,7 @@ fun AudioVisualizerPanel(
                     isMasterBypass = isMasterBypass,
                     onSelectionChange = onSelectionChange,
                     onSeekPlayhead = onSeekPlayhead,
+                    durationSec = durationSec,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(124.dp)
@@ -466,6 +470,7 @@ private fun WaveformCanvas(
     isMasterBypass: Boolean,
     onSelectionChange: (Float, Float) -> Unit,
     onSeekPlayhead: (Float) -> Unit,
+    durationSec: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     var dragTarget by remember { mutableStateOf<String?>(null) }
@@ -628,6 +633,42 @@ private fun WaveformCanvas(
                 color = TextMuted,
                 modifier = Modifier.align(Alignment.Center)
             )
+        } else if (!isRecording) {
+            // Calibrated amplitude scale along left edge (top=+0dB, center=0, bottom=-0dB)
+            Text(
+                text = "0dB",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                color = TextMuted.copy(alpha = 0.65f),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 3.dp)
+            )
+            Text(
+                text = "-6dB",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                color = TextMuted.copy(alpha = 0.52f),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 22.dp)
+            )
+            Text(
+                text = "-∞",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                color = TextMuted.copy(alpha = 0.48f),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)
+            )
+            // Time ruler ticks along bottom edge
+            if (durationSec > 0.01f) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("0.0s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f))
+                    Text("${"%.2f".format(durationSec * 0.25f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.55f))
+                    Text("${"%.2f".format(durationSec * 0.5f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f))
+                    Text("${"%.2f".format(durationSec * 0.75f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.55f))
+                    Text("${"%.2f".format(durationSec)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f))
+                }
+            }
         }
     }
 }

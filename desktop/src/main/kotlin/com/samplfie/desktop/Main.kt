@@ -177,7 +177,17 @@ class SamplfieDesktopFrame(
         onMonitorGainChange = { controller.setMonitorGain(it) },
         onMonitorWindowSecChange = { controller.setMonitorWindowSec(it) },
         onToggleMonitorSyncToDeck = { controller.setLiveMonitorSyncToDeck(it) },
-        onLoadLiveMonitorToDeck = { controller.loadLiveMonitorToDeck() }
+        onLoadLiveMonitorToDeck = { controller.loadLiveMonitorToDeck() },
+        onCopySelection = { controller.copySelectionToClipboard() },
+        onCutSelection = { controller.cutSelectionToClipboard() },
+        onPasteClipboard = { controller.pasteClipboardAtSelection() },
+        onDeleteSelection = { controller.deleteSelection() },
+        onSilenceSelection = { controller.silenceSelection() },
+        onInvertPhase = { controller.invertPhaseSelection() },
+        onTrimSilence = { controller.trimSilence() },
+        onAmplifyDbChange = { controller.setAmplifyDb(it) },
+        onApplyAmplify = { controller.applyAmplifySelection(it) },
+        onRedo = { controller.redoEdit() }
     )
 
     private val samplesPanel = SamplesLooperPanel(
@@ -247,7 +257,13 @@ class SamplfieDesktopFrame(
         onSendDrumPieceToDeck = { slotId, beater ->
             controller.sendDrumPieceToDeck(slotId, beater)
         },
-        onToggleLaneLock = { controller.toggleSequencerLaneLock(it) }
+        onToggleLaneLock = { controller.toggleSequencerLaneLock(it) },
+        onToggleLaneSolo = { controller.toggleSequencerLaneSolo(it) },
+        onSetLaneVolume = { laneId, vol -> controller.setSequencerLaneVolume(laneId, vol) },
+        onClearLane = { controller.clearSequencerLane(it) },
+        onApplyEuclideanFill = { laneId, hits -> controller.applySequencerEuclideanFill(laneId, hits) },
+        onApplySequencerPreset = { controller.applySequencerPreset(it) },
+        onCycleStepVelocity = { laneId, step -> controller.cycleSequencerStepVelocity(laneId, step) }
     )
 
     private val tracksPanel = TracksTimelinePanel(
@@ -262,7 +278,13 @@ class SamplfieDesktopFrame(
         onToggleMute = { controller.arrangement.toggleTimelineMute(it) },
         onToggleSolo = { controller.arrangement.toggleTimelineSolo(it) },
         onNudgeClip = { trackId, clipId, delta -> controller.arrangement.nudgeClip(trackId, clipId, delta) },
-        onRemoveClip = { trackId, clipId -> controller.arrangement.removeTimelineClip(trackId, clipId) }
+        onRemoveClip = { trackId, clipId -> controller.arrangement.removeTimelineClip(trackId, clipId) },
+        onSetTrackGain = { trackId, gain -> controller.arrangement.setTimelineTrackGain(trackId, gain) },
+        onSetTrackPan = { trackId, pan -> controller.arrangement.setTimelineTrackPan(trackId, pan) },
+        onClearTrack = { controller.clearTimelineTrack(it) },
+        onToggleSnapToBeat = { controller.arrangement.toggleTimelineSnapToBeat() },
+        onDuplicateClip = { trackId, clipId -> controller.duplicateTimelineClip(trackId, clipId) },
+        onSplitClipAtPlayhead = { trackId, clipId -> controller.splitTimelineClipAtPlayhead(trackId, clipId) }
     )
 
     private val fxPanel = FxAndStompPanel(

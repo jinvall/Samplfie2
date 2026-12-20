@@ -111,6 +111,10 @@ data class DesktopStudioUiState(
     val selectionEnd: Float = 1f,
     val playSelectionOnly: Boolean = false,
     val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val hasClipboard: Boolean = false,
+    val clipboardDurationSec: Float = 0f,
+    val amplifyDb: Float = 3f,
     val fadeInMs: Float = 10f,
     val fadeOutMs: Float = 15f,
     val generatorType: SignalWaveformType = SignalWaveformType.SINE,
@@ -133,6 +137,8 @@ data class DesktopStudioUiState(
 class DesktopStudioController {
 
     private val undoStack = ArrayDeque<DesktopAudioBuffer>()
+    private val redoStack = ArrayDeque<DesktopAudioBuffer>()
+    private var clipboardBuffer: DesktopAudioBuffer? = null
     private var lastTapMs: Long = 0L
     private val stemExecutor = Executors.newSingleThreadExecutor()
     private val monitorSyncExecutor = Executors.newSingleThreadExecutor()
@@ -381,8 +387,72 @@ class DesktopStudioController {
     fun removeDcOffset() = mutateDryBuffer("DC OFFSET REMOVED") { it.removeDcOffset() }
     fun normalizeSignal() = mutateDryBuffer("NORMALIZED TO -0.35 dBFS") { it.peakNormalized(0.96f) }
 
+    fun copySelectionToClipboard() {
+        val cur = _uiState.value.dryBuffer ?: return
+        val clip = cur.extractSelection(_uiState.value.selectionStart, _uiState.value.selectionEnd)
+        clipboardBuffer = clip
+        _uiState.value = _uiState.value.copy(
+            hasClipboard = true,
+            clipboardDurationSec = clip.durationSeconds,
+            statusLine = "COPIED ${"%.2f".format(clip.durationSeconds)}s TO CLIPBOARD"
+        )
+    }
+
+    fun cutSelectionToClipboard() {
+        val cur = _uiState.value.dryBuffer ?: return
+        val clip = cur.extractSelection(_uiState.value.selectionStart, _uiState.value.selectionEnd)
+        clipboardBuffer = clip
+        _uiState.value = _uiState.value.copy(hasClipboard = true, clipboardDurationSec = clip.durationSeconds)
+        mutateDryBuffer("CUT ${"%.2f".format(clip.durationSeconds)}s TO CLIPBOARD") { buf ->
+            buf.deleteSelection(_uiState.value.selectionStart, _uiState.value.selectionEnd)
+        }
+    }
+
+    fun pasteClipboardAtSelection() {
+        val clip = clipboardBuffer ?: return
+        val cur = _uiState.value.dryBuffer ?: run {
+            loadNewBuffer(clip, "PASTED ${"%.2f".format(clip.durationSeconds)}s TO DECK")
+            return
+        }
+        val insertPos = _uiState.value.selectionStart
+        mutateDryBuffer("PASTED ${"%.2f".format(clip.durationSeconds)}s AT ${(insertPos * cur.durationSeconds).let { "%.2f".format(it) }}s") { buf ->
+            buf.insertBufferAt(insertPos, clip)
+        }
+    }
+
+    fun deleteSelection() = mutateDryBuffer("DELETED SELECTION") { buf ->
+        buf.deleteSelection(_uiState.value.selectionStart, _uiState.value.selectionEnd)
+    }
+
+    fun silenceSelection() = mutateDryBuffer("SILENCED SELECTION", resetSelection = false) { buf ->
+        buf.silenceSelection(_uiState.value.selectionStart, _uiState.value.selectionEnd)
+    }
+
+    fun invertPhaseSelection() = mutateDryBuffer("INVERTED PHASE (180°)", resetSelection = false) { buf ->
+        buf.invertPhase(_uiState.value.selectionStart, _uiState.value.selectionEnd)
+    }
+
+    fun trimSilence() = mutateDryBuffer("AUTO-TRIMMED SILENCE") { buf ->
+        buf.trimSilence(thresholdLinear = 0.015f, padMs = 15f)
+    }
+
+    fun setAmplifyDb(db: Float) {
+        _uiState.value = _uiState.value.copy(amplifyDb = db.coerceIn(-24f, 24f))
+    }
+
+    fun applyAmplifySelection(db: Float = _uiState.value.amplifyDb) {
+        val clamped = db.coerceIn(-24f, 24f)
+        _uiState.value = _uiState.value.copy(amplifyDb = clamped)
+        val sign = if (clamped >= 0f) "+" else ""
+        mutateDryBuffer("AMPLIFIED ${sign}${"%.1f".format(clamped)} dB", resetSelection = false) { buf ->
+            buf.amplifySelectionDb(_uiState.value.selectionStart, _uiState.value.selectionEnd, clamped)
+        }
+    }
+
     fun undoEdit() {
+        val cur = _uiState.value.dryBuffer
         val prev = undoStack.removeLastOrNull() ?: return
+        if (cur != null) redoStack.addLast(cur)
         val keepLoop = playbackState.value.isPlaying && playbackState.value.isLooping
         if (!keepLoop) soundEngine.stopPlayback()
         _uiState.value = _uiState.value.copy(
@@ -390,16 +460,37 @@ class DesktopStudioController {
             selectionStart = 0f,
             selectionEnd = 1f,
             canUndo = undoStack.isNotEmpty(),
-            statusLine = if (keepLoop) "RESTORED PREVIOUS EDIT (LOOP PERSISTING)" else "RESTORED PREVIOUS EDIT"
+            canRedo = redoStack.isNotEmpty(),
+            statusLine = if (keepLoop) "UNDID EDIT (LOOP PERSISTING)" else "UNDID EDIT"
         )
         soundEngine.setSelection(0f, 1f, _uiState.value.playSelectionOnly)
         arrangement.setSequencerSampleIfUnlocked(0, prev)
         reprocessDsp(prev, preserveLoopPlayback = keepLoop)
     }
 
+    fun redoEdit() {
+        val cur = _uiState.value.dryBuffer
+        val next = redoStack.removeLastOrNull() ?: return
+        if (cur != null) undoStack.addLast(cur)
+        val keepLoop = playbackState.value.isPlaying && playbackState.value.isLooping
+        if (!keepLoop) soundEngine.stopPlayback()
+        _uiState.value = _uiState.value.copy(
+            dryBuffer = next,
+            selectionStart = 0f,
+            selectionEnd = 1f,
+            canUndo = undoStack.isNotEmpty(),
+            canRedo = redoStack.isNotEmpty(),
+            statusLine = if (keepLoop) "REDID EDIT (LOOP PERSISTING)" else "REDID EDIT"
+        )
+        soundEngine.setSelection(0f, 1f, _uiState.value.playSelectionOnly)
+        arrangement.setSequencerSampleIfUnlocked(0, next)
+        reprocessDsp(next, preserveLoopPlayback = keepLoop)
+    }
+
     fun resetToOriginal() {
         val raw = _uiState.value.rawBuffer ?: return
         undoStack.clear()
+        redoStack.clear()
         val keepLoop = playbackState.value.isPlaying && playbackState.value.isLooping
         if (!keepLoop) soundEngine.stopPlayback()
         _uiState.value = _uiState.value.copy(
@@ -407,6 +498,7 @@ class DesktopStudioController {
             selectionStart = 0f,
             selectionEnd = 1f,
             canUndo = false,
+            canRedo = false,
             statusLine = if (keepLoop) "RESET TO ORIGINAL (LOOP PERSISTING)" else "RESET TO ORIGINAL SIGNAL"
         )
         soundEngine.setSelection(0f, 1f, _uiState.value.playSelectionOnly)
@@ -421,6 +513,7 @@ class DesktopStudioController {
     ) {
         val cur = _uiState.value.dryBuffer ?: return
         undoStack.addLast(cur)
+        redoStack.clear()
         val next = transform(cur)
         val keepLoop = playbackState.value.isPlaying && playbackState.value.isLooping
         if (!keepLoop) {
@@ -433,6 +526,7 @@ class DesktopStudioController {
             selectionStart = nextSelStart,
             selectionEnd = nextSelEnd,
             canUndo = undoStack.isNotEmpty(),
+            canRedo = false,
             statusLine = "$banner (${"%.2f".format(next.durationSeconds)}s)${if (keepLoop) " • LOOP ACTIVE" else ""}"
         )
         soundEngine.setSelection(nextSelStart, nextSelEnd, _uiState.value.playSelectionOnly)
@@ -573,6 +667,20 @@ class DesktopStudioController {
     }
 
     fun toggleSequencerLaneLock(laneId: Int) = arrangement.toggleSequencerLaneLock(laneId)
+    fun toggleSequencerLaneSolo(laneId: Int) = arrangement.toggleSequencerLaneSolo(laneId)
+    fun setSequencerLaneVolume(laneId: Int, volume: Float) = arrangement.setSequencerLaneVolume(laneId, volume)
+    fun clearSequencerLane(laneId: Int) = arrangement.clearSequencerLane(laneId)
+    fun cycleSequencerStepVelocity(laneId: Int, step: Int) = arrangement.cycleSequencerStepVelocity(laneId, step)
+
+    fun applySequencerEuclideanFill(laneId: Int, hits: Int = 5) {
+        arrangement.applyEuclideanFill(laneId, hits)
+        _uiState.value = _uiState.value.copy(statusLine = "EUCLIDEAN FILL ($hits/16) -> LANE ${laneId + 1}")
+    }
+
+    fun applySequencerPreset(preset: com.samplfie.desktop.studio.DesktopSequencerPreset) {
+        arrangement.applySequencerPreset(preset)
+        _uiState.value = _uiState.value.copy(statusLine = "SEQ PRESET: ${preset.label}")
+    }
 
     fun triggerSeqPadOneShot(laneId: Int) {
         val lane = arrangement.sequencerState.value.lanes.getOrNull(laneId) ?: return
@@ -660,8 +768,32 @@ class DesktopStudioController {
 
     fun addEditorClipToTimeline(trackId: Int) {
         val buf = _uiState.value.processedBuffer ?: _uiState.value.dryBuffer ?: return
-        arrangement.addClipToTimeline(trackId, buf, arrangement.timelineState.value.playheadSec)
-        _uiState.value = _uiState.value.copy(statusLine = "ADDED DECK CLIP TO TRACK ${trackId + 1}")
+        val raw = arrangement.timelineState.value.playheadSec
+        val startSec = if (arrangement.timelineState.value.snapToBeat) arrangement.snapSecToBeat(raw) else raw
+        arrangement.addClipToTimeline(trackId, buf, startSec)
+        _uiState.value = _uiState.value.copy(statusLine = "ADDED DECK CLIP TO TRACK ${trackId + 1} @ ${"%.2f".format(startSec)}s")
+    }
+
+    fun duplicateTimelineClip(trackId: Int, clipId: String) {
+        arrangement.duplicateTimelineClip(trackId, clipId)
+        _uiState.value = _uiState.value.copy(statusLine = "DUPLICATED CLIP ON TRACK ${trackId + 1}")
+    }
+
+    fun splitTimelineClipAtPlayhead(trackId: Int, clipId: String) {
+        val head = if (arrangement.syncedPlayhead.value.isPlaying) {
+            arrangement.syncedPlayhead.value.playheadSec
+        } else {
+            arrangement.timelineState.value.playheadSec
+        }
+        val ok = arrangement.splitTimelineClipAtPlayhead(trackId, clipId, head)
+        _uiState.value = _uiState.value.copy(
+            statusLine = if (ok) "SPLIT CLIP AT ${"%.2f".format(head)}s" else "MOVE PLAYHEAD INSIDE CLIP TO SPLIT"
+        )
+    }
+
+    fun clearTimelineTrack(trackId: Int) {
+        arrangement.clearTimelineTrack(trackId)
+        _uiState.value = _uiState.value.copy(statusLine = "CLEARED TRACK ${trackId + 1}")
     }
 
     fun addLooperMixToTimeline() {

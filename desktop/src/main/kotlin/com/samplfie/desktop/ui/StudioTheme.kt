@@ -412,7 +412,19 @@ object StudioTheme {
                 }
                 return super.getMaximumSize()
             }
+
+            override fun paintComponent(g: Graphics) {
+                val g2 = g.create() as Graphics2D
+                val topCol = Color(0x23, 0x2A, 0x3A)
+                val botCol = Color(0x16, 0x1A, 0x24)
+                g2.paint = java.awt.GradientPaint(0f, 0f, topCol, 0f, height.toFloat(), botCol)
+                g2.fillRect(0, 0, width, height)
+                g2.color = Color(255, 255, 255, 16)
+                g2.drawLine(0, 0, width, 0)
+                g2.dispose()
+            }
         }.apply {
+            isOpaque = false
             background = BrushedPanel
             setScaledPanelBorder(this, accent, 1, 8, 10)
         }
@@ -466,13 +478,20 @@ object StudioTheme {
                 !isEnabled -> ObsidianChassis
                 filled -> accent
                 model.isPressed -> accent.darker()
-                model.isRollover -> Color(accent.red, accent.green, accent.blue, 55)
+                model.isRollover -> Color(accent.red, accent.green, accent.blue, 58)
                 else -> Color(accent.red, accent.green, accent.blue, 24)
             }
-            g2.color = bg
             val strokePad = sf(1f)
             val rr = RoundRectangle2D.Float(strokePad, strokePad, width - strokePad * 2f - 1f, height - strokePad * 2f - 1f, arc, arc)
+            g2.color = bg
             g2.fill(rr)
+            if (isEnabled && !model.isPressed) {
+                g2.paint = java.awt.GradientPaint(
+                    0f, strokePad, Color(255, 255, 255, if (filled) 65 else 24),
+                    0f, height * 0.55f, Color(255, 255, 255, 0)
+                )
+                g2.fill(rr)
+            }
             g2.color = if (isEnabled) accent else HairlineDivider
             g2.stroke = stroke(1.3f)
             g2.draw(rr)

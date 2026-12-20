@@ -296,7 +296,17 @@ class SignalEditorPanel(
     private val onMonitorGainChange: (Float) -> Unit = {},
     private val onMonitorWindowSecChange: (Int) -> Unit = {},
     private val onToggleMonitorSyncToDeck: (Boolean) -> Unit = {},
-    private val onLoadLiveMonitorToDeck: () -> Unit = {}
+    private val onLoadLiveMonitorToDeck: () -> Unit = {},
+    private val onCopySelection: () -> Unit = {},
+    private val onCutSelection: () -> Unit = {},
+    private val onPasteClipboard: () -> Unit = {},
+    private val onDeleteSelection: () -> Unit = {},
+    private val onSilenceSelection: () -> Unit = {},
+    private val onInvertPhase: () -> Unit = {},
+    private val onTrimSilence: () -> Unit = {},
+    private val onAmplifyDbChange: (Float) -> Unit = {},
+    private val onApplyAmplify: (Float) -> Unit = {},
+    private val onRedo: () -> Unit = {}
 ) : JPanel() {
 
     private var updating = false
@@ -324,8 +334,12 @@ class SignalEditorPanel(
     private val openToolsBtn = StudioTheme.hardwareButton("TOOLS & PLUGINS", StudioTheme.MagentaFx) { onOpenTools() }
 
     private val undoBtn = StudioTheme.hardwareButton("UNDO", StudioTheme.AmberHot) { onUndo() }
+    private val redoBtn = StudioTheme.hardwareButton("REDO", StudioTheme.NeonCyan) { onRedo() }
+    private val pasteBtn = StudioTheme.hardwareButton("PASTE", StudioTheme.EmeraldSignal) { onPasteClipboard() }
     private val resetBtn = StudioTheme.hardwareButton("RESET", StudioTheme.TacCoral) { onReset() }
 
+    private val ampSlider = StudioTheme.hardwareSlider(-24, 24, 3)
+    private val ampValLabel = StudioTheme.hardwareLabel("+3 dB", StudioTheme.AmberHot, StudioTheme.MonoFont)
     private val fadeInSlider = StudioTheme.hardwareSlider(0, 2000, 10)
     private val fadeOutSlider = StudioTheme.hardwareSlider(0, 2000, 15)
     private val fadeInValLabel = StudioTheme.hardwareLabel("10 ms", StudioTheme.NeonCyan, StudioTheme.MonoFont)
@@ -405,18 +419,40 @@ class SignalEditorPanel(
         val editPanel = StudioTheme.hardwarePanel(StudioTheme.AmberHot).apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
 
-            val btnRow = JPanel(GridLayout(1, 7, 6, 0)).apply {
+            val btnRow = JPanel(GridLayout(2, 7, 6, 6)).apply {
                 isOpaque = false
                 add(StudioTheme.hardwareButton("EXTRACT", StudioTheme.AmberHot, filled = true) { onExtract() })
                 add(StudioTheme.hardwareButton("ZERO-X", StudioTheme.NeonCyan) { onZeroCrossSnap() })
+                add(StudioTheme.hardwareButton("CUT", StudioTheme.TacCoral) { onCutSelection() })
+                add(StudioTheme.hardwareButton("COPY", StudioTheme.NeonCyan) { onCopySelection() })
+                add(pasteBtn)
+                add(StudioTheme.hardwareButton("DELETE", StudioTheme.TacCoral) { onDeleteSelection() })
+                add(StudioTheme.hardwareButton("SILENCE", StudioTheme.AmberHot) { onSilenceSelection() })
                 add(StudioTheme.hardwareButton("REVERSE", StudioTheme.VioletMod) { onReverse() })
                 add(StudioTheme.hardwareButton("DC FIX", StudioTheme.NeonCyan) { onDcFix() })
                 add(StudioTheme.hardwareButton("NORM", StudioTheme.EmeraldSignal) { onNormalize() })
+                add(StudioTheme.hardwareButton("INVERT Ø", StudioTheme.VioletMod) { onInvertPhase() })
+                add(StudioTheme.hardwareButton("TRIM SIL", StudioTheme.AmberHot) { onTrimSilence() })
                 add(undoBtn)
-                add(resetBtn)
+                add(redoBtn)
             }
             add(btnRow)
-            add(Box.createVerticalStrut(8))
+            add(Box.createVerticalStrut(6))
+
+            val ampAndResetRow = StudioTheme.wrapRowPanel(FlowLayout.LEFT, 10, 4).apply {
+                ampSlider.addChangeListener {
+                    val v = ampSlider.value
+                    ampValLabel.text = "${if (v >= 0) "+" else ""}$v dB"
+                    if (!updating) onAmplifyDbChange(v.toFloat())
+                }
+                add(StudioTheme.hardwareLabel("AMPLIFY SEL:", StudioTheme.AmberHot))
+                add(ampSlider.apply { StudioTheme.setScaledPrefSize(this, 160, 28) })
+                add(ampValLabel)
+                add(StudioTheme.hardwareButton("APPLY dB", StudioTheme.AmberHot) { onApplyAmplify(ampSlider.value.toFloat()) })
+                add(resetBtn)
+            }
+            add(ampAndResetRow)
+            add(Box.createVerticalStrut(6))
 
             val fadeRow = StudioTheme.wrapRowPanel(FlowLayout.LEFT, 10, 4).apply {
                 fadeInSlider.addChangeListener {
@@ -527,7 +563,15 @@ class SignalEditorPanel(
             selectionMeta.text = "SEL IN ${"%.2f".format(ui.selectionStart * dur)}s  |  OUT ${"%.2f".format(ui.selectionEnd * dur)}s  |  SPEC ${tools.specFreqLowHz.toInt()}-${tools.specFreqHighHz.toInt()} Hz"
             playSelBtn.text = if (ui.playSelectionOnly) "SEL ONLY: ON" else "SEL ONLY: OFF"
             undoBtn.isEnabled = ui.canUndo
+            redoBtn.isEnabled = ui.canRedo
+            pasteBtn.isEnabled = ui.hasClipboard
+            pasteBtn.text = if (ui.hasClipboard) "PASTE ${"%.1f".format(ui.clipboardDurationSec)}s" else "PASTE"
             resetBtn.isEnabled = ui.rawBuffer != null
+            if (!ampSlider.valueIsAdjusting) {
+                val a = ui.amplifyDb.toInt().coerceIn(-24, 24)
+                ampSlider.value = a
+                ampValLabel.text = "${if (a >= 0) "+" else ""}$a dB"
+            }
 
             liveMonBtn.text = if (mic.isLiveMonitoring) "STOP MONITOR" else "LIVE MONITOR"
             liveMonBtn.foreground = if (mic.isLiveMonitoring) StudioTheme.TacCoral else StudioTheme.EmeraldSignal

@@ -35,12 +35,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.sp
 import com.example.drums.BeaterSide
 import com.example.drums.CustomDrumKitState
 import com.example.drums.DrumAddonType
 import com.example.drums.DrumKitPreset
 import com.example.drums.DrumKitStyle
 import com.example.midi.MidiState
+import com.example.studio.SequencerPreset
 import com.example.studio.SequencerState
 import com.example.ui.components.DrumKitStudioSection
 import com.example.ui.components.HardwareChipToggle
@@ -60,9 +67,10 @@ import com.example.ui.theme.VioletMod
 
 /**
  * INSTRUMENTS SPOKE:
- * Live Drum/Sample Performance Pads, 16-Step Sequencer, Master BPM/Swing, and Android MIDI Hardware Interface.
+ * Live Drum/Sample Performance Pads, FL Studio-grade 16-Step Channel Rack Sequencer,
+ * Master BPM/Swing, Genre Presets, Velocity Lanes, Euclidean Fill, and Android MIDI Hardware Interface.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun InstrumentsSpokeScreen(
     sequencerState: SequencerState,
@@ -101,6 +109,14 @@ fun InstrumentsSpokeScreen(
     onRouteDrumPieceToSeqLane: (String, Int, BeaterSide) -> Unit = { _, _, _ -> },
     onSendDrumPieceToDeck: (String, BeaterSide) -> Unit = { _, _ -> },
     onToggleLaneLock: (Int) -> Unit = {},
+    onToggleLaneSolo: (Int) -> Unit = {},
+    onSetLaneVolume: (Int, Float) -> Unit = { _, _ -> },
+    onClearLane: (Int) -> Unit = {},
+    onClearPattern: () -> Unit = {},
+    onUndoPattern: () -> Unit = {},
+    onApplyEuclideanFill: (Int, Int) -> Unit = { _, _ -> },
+    onApplySequencerPreset: (SequencerPreset) -> Unit = {},
+    onCycleStepVelocity: (Int, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val laneColors = listOf(NeonCyan, TacCoral, AmberHot, EmeraldSignal)
@@ -232,12 +248,45 @@ fun InstrumentsSpokeScreen(
                 accentColor = VioletMod,
                 onValueChange = onSetSwing
             )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text("CHANNEL RACK PRESETS & TOOLS (LONG-PRESS STEP FOR VELOCITY)", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = TextSecondary)
+            Spacer(modifier = Modifier.height(4.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SequencerPreset.entries.filter { it != SequencerPreset.CLEAR }.forEach { preset ->
+                    HardwareChipToggle(
+                        label = preset.label,
+                        selected = false,
+                        onClick = { onApplySequencerPreset(preset) },
+                        accentColor = AmberHot,
+                        modifier = Modifier.testTag("seq_preset_${preset.name.lowercase()}")
+                    )
+                }
+                HardwareChipToggle(
+                    label = "UNDO",
+                    selected = sequencerState.canUndoPattern,
+                    onClick = onUndoPattern,
+                    accentColor = NeonCyan,
+                    modifier = Modifier.testTag("seq_undo_button")
+                )
+                HardwareChipToggle(
+                    label = "CLEAR",
+                    selected = false,
+                    onClick = onClearPattern,
+                    accentColor = TacCoral,
+                    modifier = Modifier.testTag("seq_clear_button")
+                )
+            }
         }
 
-        // 2. 16-Step Sequencer Lanes
+        // 2. FL Studio-grade 16-Step Channel Rack Lanes
         sequencerState.lanes.forEachIndexed { idx, lane ->
             val laneColor = laneColors[idx % laneColors.size]
-            HardwarePanel(borderColor = if (lane.isMuted) HairlineDivider else laneColor.copy(alpha = 0.5f)) {
+            val isSilenced = lane.isMuted || (sequencerState.lanes.any { it.isSolo } && !lane.isSolo)
+            HardwarePanel(borderColor = if (isSilenced) HairlineDivider else laneColor.copy(alpha = 0.55f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -246,9 +295,9 @@ fun InstrumentsSpokeScreen(
                     Text(
                         text = lane.name,
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (lane.isMuted) TextMuted else laneColor
+                        color = if (isSilenced) TextMuted else laneColor
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (hasEditorAudio) {
                             HardwareChipToggle(
                                 label = "BIND DECK",
@@ -259,6 +308,20 @@ fun InstrumentsSpokeScreen(
                             )
                         }
                         HardwareChipToggle(
+                            label = "FILL",
+                            selected = false,
+                            onClick = { onApplyEuclideanFill(lane.id, 5) },
+                            accentColor = VioletMod,
+                            modifier = Modifier.testTag("seq_fill_${lane.id}")
+                        )
+                        HardwareChipToggle(
+                            label = "CLR",
+                            selected = false,
+                            onClick = { onClearLane(lane.id) },
+                            accentColor = TacCoral,
+                            modifier = Modifier.testTag("seq_clear_lane_${lane.id}")
+                        )
+                        HardwareChipToggle(
                             label = if (lane.isSampleLocked) "LOCKED" else "OPEN",
                             selected = lane.isSampleLocked,
                             onClick = { onToggleLaneLock(lane.id) },
@@ -266,14 +329,31 @@ fun InstrumentsSpokeScreen(
                             modifier = Modifier.testTag("seq_lock_${lane.id}")
                         )
                         HardwareChipToggle(
-                            label = if (lane.isMuted) "MUTED" else "ACTIVE",
-                            selected = !lane.isMuted,
+                            label = "S",
+                            selected = lane.isSolo,
+                            onClick = { onToggleLaneSolo(lane.id) },
+                            accentColor = AmberHot,
+                            modifier = Modifier.testTag("seq_solo_${lane.id}")
+                        )
+                        HardwareChipToggle(
+                            label = if (lane.isMuted) "MUTED" else "M",
+                            selected = lane.isMuted,
                             onClick = { onToggleSequencerMute(lane.id) },
-                            accentColor = laneColor
+                            accentColor = TacCoral
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+                HardwareParameterSlider(
+                    label = "CH VOL",
+                    valueText = "${(lane.volume * 100).toInt()}%",
+                    value = lane.volume,
+                    valueRange = 0f..1.2f,
+                    accentColor = laneColor,
+                    onValueChange = { onSetLaneVolume(lane.id, it) },
+                    testTag = "seq_vol_${lane.id}"
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 for (rowBlock in 0..1) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -282,19 +362,23 @@ fun InstrumentsSpokeScreen(
                         for (col in 0..7) {
                             val stepIdx = rowBlock * 8 + col
                             val isOn = lane.steps[stepIdx]
+                            val vel = lane.stepVelocities.getOrElse(stepIdx) { 0.9f }.coerceIn(0.25f, 1f)
                             val isCursor = sequencerState.isPlaying && sequencerState.currentStep == stepIdx
-                            val beatAccent = stepIdx % 4 == 0
+                            val isOddBeatGroup = ((stepIdx / 4) % 2) == 1
+                            val groupBase = if (isOddBeatGroup) ElevatedBezel.copy(alpha = 0.85f) else ObsidianChassis
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .height(48.dp)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onToggleSequencerStep(lane.id, stepIdx) }
+                                    .combinedClickable(
+                                        onClick = { onToggleSequencerStep(lane.id, stepIdx) },
+                                        onLongClick = { onCycleStepVelocity(lane.id, stepIdx) }
+                                    )
                                     .testTag("seq_step_${lane.id}_$stepIdx"),
                                 color = when {
-                                    isOn -> laneColor
-                                    beatAccent -> ElevatedBezel
-                                    else -> ObsidianChassis
+                                    isOn -> laneColor.copy(alpha = (0.35f + 0.65f * vel).coerceIn(0.35f, 1f))
+                                    else -> groupBase
                                 },
                                 border = BorderStroke(
                                     width = if (isCursor) 2.dp else 1.dp,
@@ -302,12 +386,38 @@ fun InstrumentsSpokeScreen(
                                 ),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    // Top LED cap strip (FL Studio hardware feel)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .background(
+                                                when {
+                                                    isCursor -> Color.White
+                                                    isOn -> Color.White.copy(alpha = 0.85f)
+                                                    stepIdx % 4 == 0 -> laneColor.copy(alpha = 0.32f)
+                                                    else -> HairlineDivider.copy(alpha = 0.35f)
+                                                }
+                                            )
+                                            .align(Alignment.TopCenter)
+                                    )
                                     Text(
                                         text = "${stepIdx + 1}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isOn) ObsidianChassis else TextSecondary
+                                        color = if (isOn) ObsidianChassis else if (stepIdx % 4 == 0) TextPrimary else TextSecondary,
+                                        modifier = Modifier.align(Alignment.Center)
                                     )
+                                    // Velocity indicator bar along bottom
+                                    if (isOn) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(vel)
+                                                .height(3.dp)
+                                                .background(ObsidianChassis.copy(alpha = 0.72f))
+                                                .align(Alignment.BottomStart)
+                                        )
+                                    }
                                 }
                             }
                         }

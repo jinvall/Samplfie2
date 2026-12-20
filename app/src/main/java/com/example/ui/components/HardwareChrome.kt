@@ -37,11 +37,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.config.RigConfig
 import com.example.ui.StudioSpoke
 import com.example.ui.theme.AmberHot
@@ -77,11 +79,23 @@ fun HardwareTopRack(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = GunmetalDeck,
-        border = BorderStroke(1.dp, HairlineDivider),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, HairlineDivider.copy(alpha = 0.9f)),
         tonalElevation = 2.dp
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ElevatedBezel.copy(alpha = 0.85f),
+                            GunmetalDeck,
+                            ObsidianChassis.copy(alpha = 0.95f)
+                        )
+                    )
+                )
+        ) {
             val showBpmBadge = maxWidth >= 380.dp
             Row(
                 modifier = Modifier
@@ -153,9 +167,9 @@ fun HardwareTopRack(
                 ) {
                     if (showBpmBadge) {
                         Surface(
-                            color = BrushedPanel,
+                            color = ObsidianChassis,
                             shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, HairlineDivider)
+                            border = BorderStroke(1.dp, AmberHot.copy(alpha = 0.45f))
                         ) {
                             Text(
                                 text = "${bpm.toInt()} BPM",
@@ -253,13 +267,33 @@ fun HardwareLedIndicator(
     sizeDp: Int = 8,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .size(sizeDp.dp)
-            .clip(CircleShape)
-            .background(if (active) color else TextMuted.copy(alpha = 0.35f))
-            .border(1.dp, if (active) color.copy(alpha = 0.8f) else HairlineDivider, CircleShape)
-    )
+    Canvas(modifier = modifier.size(sizeDp.dp)) {
+        val r = size.minDimension / 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        if (active) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(color.copy(alpha = 0.55f), Color.Transparent),
+                    center = c,
+                    radius = r * 1.9f
+                ),
+                radius = r * 1.9f,
+                center = c
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.9f), color, color.copy(alpha = 0.7f)),
+                    center = Offset(c.x - r * 0.2f, c.y - r * 0.2f),
+                    radius = r
+                ),
+                radius = r,
+                center = c
+            )
+        } else {
+            drawCircle(color = TextMuted.copy(alpha = 0.28f), radius = r, center = c)
+            drawCircle(color = HairlineDivider, radius = r, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+        }
+    }
 }
 
 @Composable
@@ -270,13 +304,23 @@ fun HardwarePanel(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = BrushedPanel,
+        color = Color.Transparent,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, borderColor),
         tonalElevation = 1.dp
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ElevatedBezel.copy(alpha = 0.38f),
+                            BrushedPanel,
+                            GunmetalDeck.copy(alpha = 0.96f)
+                        )
+                    )
+                )
+                .padding(12.dp),
             content = content
         )
     }
@@ -337,60 +381,77 @@ fun VuPeakMeterBar(
     label: String = "OUT",
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary,
-            modifier = Modifier.width(34.dp)
-        )
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .height(14.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(ObsidianChassis)
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val segments = 24
-            val gap = 2.dp.toPx()
-            val segW = (size.width - gap * (segments - 1)) / segments
-            val litPeak = (peak.coerceIn(0f, 1f) * segments).toInt()
-            val litRms = (rms.coerceIn(0f, 1f) * segments).toInt()
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                modifier = Modifier.width(34.dp)
+            )
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(ObsidianChassis)
+                    .border(1.dp, HairlineDivider.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+            ) {
+                val segments = 24
+                val gap = 2.dp.toPx()
+                val segW = (size.width - gap * (segments - 1)) / segments
+                val litPeak = (peak.coerceIn(0f, 1f) * segments).toInt()
+                val litRms = (rms.coerceIn(0f, 1f) * segments).toInt()
 
-            for (i in 0 until segments) {
-                val segColor = when {
-                    i >= segments - 3 -> TacCoral
-                    i >= segments - 7 -> AmberHot
-                    else -> EmeraldSignal
+                for (i in 0 until segments) {
+                    val segColor = when {
+                        i >= segments - 3 -> TacCoral
+                        i >= segments - 7 -> AmberHot
+                        else -> EmeraldSignal
+                    }
+                    val alpha = when {
+                        i < litRms -> 1f
+                        i < litPeak -> 0.78f
+                        else -> 0.14f
+                    }
+                    drawRoundRect(
+                        color = segColor.copy(alpha = alpha),
+                        topLeft = Offset(i * (segW + gap), 2f),
+                        size = Size(segW, size.height - 4f),
+                        cornerRadius = CornerRadius(2f, 2f)
+                    )
                 }
-                val alpha = when {
-                    i < litRms -> 1f
-                    i < litPeak -> 0.72f
-                    else -> 0.14f
-                }
-                drawRoundRect(
-                    color = segColor.copy(alpha = alpha),
-                    topLeft = Offset(i * (segW + gap), 2f),
-                    size = Size(segW, size.height - 4f),
-                    cornerRadius = CornerRadius(2f, 2f)
+            }
+            val dbLabel = if (peak > 0.001f) {
+                "${"%.1f".format(20f * kotlin.math.log10(peak.toDouble()))}dB"
+            } else {
+                "-∞dB"
+            }
+            Text(
+                text = dbLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (peak > 0.92f) TacCoral else TextSecondary,
+                modifier = Modifier.width(48.dp)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 42.dp, end = 56.dp, top = 1.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf("-36", "-18", "-12", "-6", "0dB").forEach { tick ->
+                Text(
+                    text = tick,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                    color = if (tick == "0dB") TacCoral.copy(alpha = 0.7f) else TextMuted.copy(alpha = 0.7f)
                 )
             }
         }
-        val dbLabel = if (peak > 0.001f) {
-            "${"%.1f".format(20f * kotlin.math.log10(peak.toDouble()))}dB"
-        } else {
-            "-∞dB"
-        }
-        Text(
-            text = dbLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (peak > 0.92f) TacCoral else TextSecondary,
-            modifier = Modifier.width(48.dp)
-        )
     }
 }
 
