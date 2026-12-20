@@ -5,18 +5,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,12 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Waves
@@ -51,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +59,8 @@ import com.example.ui.SavedTakeItem
 import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwarePanel
 import com.example.ui.components.HardwareParameterSlider
+import com.example.ui.components.StudioActionStrip
+import com.example.ui.components.StudioSectionHeader
 import com.example.ui.theme.AmberHot
 import com.example.ui.theme.ElevatedBezel
 import com.example.ui.theme.EmeraldSignal
@@ -70,6 +68,8 @@ import com.example.ui.theme.HairlineDivider
 import com.example.ui.theme.MagentaFx
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianChassis
+import com.example.ui.theme.SegmentedTrackBg
+import com.example.ui.theme.SurfaceHighlight
 import com.example.ui.theme.TacCoral
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -78,10 +78,9 @@ import com.example.ui.theme.VioletMod
 
 /**
  * SAMPLES SPOKE:
- * 4-Slot DJ Looper + Loop Sample Refinement Editor (in-spoke trim, zero-crossing snap, fades, reverse,
- * DC removal, peak normalize, pitch/speed tune, continuous loop audition, commit back to slot/deck) + Saved .WAV Bank.
+ * Modern 4-Slot DJ Looper, Loop Sample Refinement Editor, Koala/MPC-inspired
+ * 12-Module Hardware Sampler grid, and horizontal Saved .WAV Bank.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SamplesSpokeScreen(
     looperState: LooperState,
@@ -136,30 +135,27 @@ fun SamplesSpokeScreen(
             samplerSlots.getOrNull(idx) ?: SamplerModuleSlot(index = idx, label = "M${idx + 1}")
         }
     }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Looper Master Bar
-        HardwarePanel(borderColor = EmeraldSignal.copy(alpha = 0.5f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("SAMPLES SPOKE · 4-SLOT LOOPER", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                    Text("Load loops, click REFINE to edit seamlessly", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 1. Looper Master Console
+        HardwarePanel(borderColor = EmeraldSignal.copy(alpha = 0.45f)) {
+            StudioSectionHeader(
+                title = "4-SLOT LOOPER",
+                subtitle = "${looperState.bpm.toInt()} BPM • TAP REFINE TO EDIT",
+                accentColor = EmeraldSignal,
+                trailing = {
                     Button(
                         onClick = onToggleLooperPlay,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (looperState.isRunning) TacCoral else EmeraldSignal
                         ),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("looper_play_button")
@@ -167,26 +163,29 @@ fun SamplesSpokeScreen(
                         Icon(
                             imageVector = if (looperState.isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow,
                             contentDescription = "Looper Play/Stop",
-                            tint = ObsidianChassis
+                            tint = ObsidianChassis,
+                            modifier = Modifier.size(17.dp)
                         )
                         Text(
                             text = if (looperState.isRunning) " STOP" else " RUN",
                             color = ObsidianChassis,
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
-            }
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { looperState.barProgress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
+                    .height(5.dp)
                     .clip(RoundedCornerShape(3.dp)),
                 color = EmeraldSignal,
-                trackColor = ObsidianChassis
+                trackColor = SegmentedTrackBg
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -199,11 +198,7 @@ fun SamplesSpokeScreen(
                 onValueChange = onSetBpm
             )
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            StudioActionStrip {
                 HardwareChipToggle(
                     label = "MIX -> DECK",
                     selected = false,
@@ -221,77 +216,68 @@ fun SamplesSpokeScreen(
             }
         }
 
-        // 2. Looper Slots A-D with "REFINE" button
+        // 2. Compact Looper Slots A–D
         looperState.slots.forEach { slot ->
             val slotLoaded = slot.buffer != null
             val isRefiningThis = loopEditorState.selectedSlotId == slot.id && loopEditorState.workingBuffer != null
+            val slotAccent = when {
+                isRefiningThis -> AmberHot
+                slot.isActive && !slot.isMuted && looperState.isRunning -> EmeraldSignal
+                slot.isActive -> NeonCyan
+                else -> TextMuted
+            }
             HardwarePanel(
                 borderColor = when {
-                    isRefiningThis -> AmberHot
-                    slot.isActive && !slot.isMuted && looperState.isRunning -> EmeraldSignal
-                    slot.isActive -> NeonCyan
+                    isRefiningThis -> AmberHot.copy(alpha = 0.7f)
+                    slot.isActive && !slot.isMuted && looperState.isRunning -> EmeraldSignal.copy(alpha = 0.65f)
+                    slot.isActive -> NeonCyan.copy(alpha = 0.5f)
                     else -> HairlineDivider
                 }
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        val buf = slot.buffer
-                        Text(
-                            text = "${slot.label} ${if (buf != null) "(${"%.2f".format(buf.durationSeconds)}s)" else "(EMPTY)"}",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (slotLoaded) TextPrimary else TextMuted
-                        )
-                        Text(
-                            text = "${slot.bars} BAR CYCLE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NeonCyan
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (hasEditorAudio) {
-                            HardwareChipToggle(
-                                label = if (slot.isSampleLocked) "REBIND" else "BIND",
-                                selected = false,
-                                onClick = { onAssignEditorToLoop(slot.id) },
-                                accentColor = NeonCyan,
-                                modifier = Modifier.testTag("loop_load_${slot.id}")
-                            )
-                        }
-                        HardwareChipToggle(
-                            label = "REFINE",
-                            selected = isRefiningThis,
-                            onClick = { onLoadSlotIntoRefiner(slot.id) },
-                            accentColor = AmberHot,
-                            modifier = Modifier.testTag("loop_refine_${slot.id}")
-                        )
-                        HardwareChipToggle(
-                            label = if (slot.isActive) "ON" else "OFF",
-                            selected = slot.isActive,
-                            onClick = { onToggleLoopSlot(slot.id) },
-                            accentColor = EmeraldSignal,
-                            modifier = Modifier.testTag("loop_toggle_${slot.id}")
-                        )
-                        HardwareChipToggle(
-                            label = "M",
-                            selected = slot.isMuted,
-                            onClick = { onToggleLoopMute(slot.id) },
-                            accentColor = TacCoral
-                        )
-                    }
-                }
+                val buf = slot.buffer
+                StudioSectionHeader(
+                    title = "${slot.label} ${if (buf != null) "(${"%.2f".format(buf.durationSeconds)}s)" else "(EMPTY)"}",
+                    subtitle = "${slot.bars} BAR CYCLE${if (slot.isSampleLocked) " • LOCKED" else ""}",
+                    accentColor = slotAccent
+                )
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (hasEditorAudio) {
+                        HardwareChipToggle(
+                            label = if (slot.isSampleLocked) "REBIND" else "BIND",
+                            selected = false,
+                            onClick = { onAssignEditorToLoop(slot.id) },
+                            accentColor = NeonCyan,
+                            modifier = Modifier.testTag("loop_load_${slot.id}")
+                        )
+                    }
+                    HardwareChipToggle(
+                        label = "REFINE",
+                        selected = isRefiningThis,
+                        onClick = { onLoadSlotIntoRefiner(slot.id) },
+                        accentColor = AmberHot,
+                        modifier = Modifier.testTag("loop_refine_${slot.id}")
+                    )
+                    HardwareChipToggle(
+                        label = if (slot.isActive) "ON" else "OFF",
+                        selected = slot.isActive,
+                        onClick = { onToggleLoopSlot(slot.id) },
+                        accentColor = EmeraldSignal,
+                        modifier = Modifier.testTag("loop_toggle_${slot.id}")
+                    )
+                    HardwareChipToggle(
+                        label = "M",
+                        selected = slot.isMuted,
+                        onClick = { onToggleLoopMute(slot.id) },
+                        accentColor = TacCoral
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                StudioActionStrip {
                     listOf(1, 2, 4).forEach { barCount ->
                         HardwareChipToggle(
                             label = "${barCount}B",
@@ -308,9 +294,6 @@ fun SamplesSpokeScreen(
                             accentColor = AmberHot,
                             modifier = Modifier.testTag("loop_lock_${slot.id}")
                         )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    if (slotLoaded) {
                         HardwareChipToggle(
                             label = "CLR",
                             selected = false,
@@ -322,47 +305,27 @@ fun SamplesSpokeScreen(
             }
         }
 
-        // 3. Dedicated Loop Sample Refinement Editor (on Samples Spoke)
+        // 3. Dedicated Loop Sample Refinement Editor
         val working = loopEditorState.workingBuffer
         HardwarePanel(
-            borderColor = if (working != null) AmberHot.copy(alpha = 0.7f) else HairlineDivider,
+            borderColor = if (working != null) AmberHot.copy(alpha = 0.65f) else HairlineDivider,
             modifier = Modifier.testTag("loop_refiner_panel")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.Edit, contentDescription = null, tint = AmberHot)
-                        Text(
-                            text = "LOOP REFINEMENT EDITOR (SLOT ${'A' + loopEditorState.selectedSlotId})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary
-                        )
-                    }
-                    Text(
-                        text = loopEditorState.statusNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberHot,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.heightIn(min = 32.dp)
-                    )
-                }
-            }
+            StudioSectionHeader(
+                title = "LOOP REFINER • SLOT ${'A' + loopEditorState.selectedSlotId}",
+                subtitle = loopEditorState.statusNote,
+                accentColor = AmberHot
+            )
 
             if (working != null) {
                 Spacer(modifier = Modifier.height(8.dp))
-                // Mini Loop Waveform Preview with IN/OUT Highlight
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(88.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ObsidianChassis)
-                        .border(1.dp, ElevatedBezel, RoundedCornerShape(8.dp))
+                        .height(86.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SegmentedTrackBg)
+                        .border(0.75.dp, SurfaceHighlight.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
@@ -386,7 +349,7 @@ fun SamplesSpokeScreen(
                                 val botY = midY - minPeaks[i] * (midY * 0.85f)
                                 val inRange = (i.toFloat() / maxPeaks.size) in loopEditorState.loopStartFrac..loopEditorState.loopEndFrac
                                 drawLine(
-                                    color = if (inRange) NeonCyan else TextMuted,
+                                    color = if (inRange) NeonCyan else TextMuted.copy(alpha = 0.55f),
                                     start = Offset(x, topY),
                                     end = Offset(x, botY),
                                     strokeWidth = (colW * 0.72f).coerceAtLeast(1.5f)
@@ -399,7 +362,7 @@ fun SamplesSpokeScreen(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(modifier = Modifier.weight(1f)) {
                         HardwareParameterSlider(
                             label = "LOOP IN",
@@ -421,8 +384,7 @@ fun SamplesSpokeScreen(
                         )
                     }
                 }
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(modifier = Modifier.weight(1f)) {
                         HardwareParameterSlider(
                             label = "FADE IN",
@@ -444,9 +406,8 @@ fun SamplesSpokeScreen(
                         )
                     }
                 }
-
                 HardwareParameterSlider(
-                    label = "LOOP FINE PITCH",
+                    label = "FINE PITCH",
                     valueText = "${if (loopEditorState.pitchSemitones >= 0) "+" else ""}${"%.1f".format(loopEditorState.pitchSemitones)} st",
                     value = loopEditorState.pitchSemitones,
                     valueRange = -12f..12f,
@@ -454,88 +415,62 @@ fun SamplesSpokeScreen(
                     onValueChange = { onTuneLoopPitchSpeed(it, loopEditorState.speedFactor) }
                 )
 
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    HardwareChipToggle(
-                        label = "ZERO-CROSS",
-                        selected = false,
-                        onClick = onSnapZeroCrossing,
-                        accentColor = NeonCyan,
-                        modifier = Modifier.testTag("loop_refine_zerocross")
-                    )
-                    HardwareChipToggle(
-                        label = "TRIM LOOP",
-                        selected = false,
-                        onClick = onTrimLoop,
-                        accentColor = AmberHot,
-                        modifier = Modifier.testTag("loop_refine_trim")
-                    )
-                    HardwareChipToggle(
-                        label = "APPLY FADES",
-                        selected = false,
-                        onClick = onApplyFades,
-                        accentColor = EmeraldSignal,
-                        modifier = Modifier.testTag("loop_refine_fade")
-                    )
-                    HardwareChipToggle(
-                        label = "REVERSE",
-                        selected = loopEditorState.isReversed,
-                        onClick = onReverseLoop,
-                        accentColor = MagentaFx,
-                        modifier = Modifier.testTag("loop_refine_reverse")
-                    )
-                    HardwareChipToggle(
-                        label = "NORMALIZE",
-                        selected = false,
-                        onClick = onNormalizeLoop,
-                        accentColor = EmeraldSignal,
-                        modifier = Modifier.testTag("loop_refine_normalize")
-                    )
-                    HardwareChipToggle(
-                        label = "DC FIX",
-                        selected = false,
-                        onClick = onRemoveDcLoop,
-                        accentColor = VioletMod
-                    )
-                    HardwareChipToggle(
-                        label = "RESET",
-                        selected = false,
-                        onClick = onResetLoopRefiner,
-                        accentColor = TacCoral
-                    )
+                StudioActionStrip {
+                    HardwareChipToggle("ZERO-X", false, onSnapZeroCrossing, NeonCyan, Modifier.testTag("loop_refine_zerocross"))
+                    HardwareChipToggle("TRIM", false, onTrimLoop, AmberHot, Modifier.testTag("loop_refine_trim"))
+                    HardwareChipToggle("FADES", false, onApplyFades, EmeraldSignal, Modifier.testTag("loop_refine_fade"))
+                    HardwareChipToggle("REV", loopEditorState.isReversed, onReverseLoop, MagentaFx, Modifier.testTag("loop_refine_reverse"))
+                    HardwareChipToggle("NORM", false, onNormalizeLoop, EmeraldSignal, Modifier.testTag("loop_refine_normalize"))
+                    HardwareChipToggle("DC FIX", false, onRemoveDcLoop, VioletMod)
+                    HardwareChipToggle("RESET", false, onResetLoopRefiner, TacCoral)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
                         onClick = onAuditionLoopRefiner,
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldSignal),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
+                            .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("loop_refine_audition")
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = ObsidianChassis)
-                        Text(" AUDITION LOOP", color = ObsidianChassis, style = MaterialTheme.typography.labelMedium)
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = ObsidianChassis, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = " AUDITION",
+                            color = ObsidianChassis,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Button(
                         onClick = onCommitRefinerToSlot,
                         colors = ButtonDefaults.buttonColors(containerColor = AmberHot),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
+                            .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("loop_refine_commit")
                     ) {
-                        Icon(Icons.Filled.ContentCut, contentDescription = null, tint = ObsidianChassis)
-                        Text(" COMMIT SLOT ${'A' + loopEditorState.selectedSlotId}", color = ObsidianChassis, style = MaterialTheme.typography.labelMedium)
+                        Icon(Icons.Filled.ContentCut, contentDescription = null, tint = ObsidianChassis, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = " COMMIT ${'A' + loopEditorState.selectedSlotId}",
+                            color = ObsidianChassis,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     HardwareChipToggle(
-                        label = "SEND -> DECK",
+                        label = "DECK",
                         selected = false,
                         onClick = onSendRefinerToDeck,
                         accentColor = NeonCyan,
@@ -543,9 +478,9 @@ fun SamplesSpokeScreen(
                     )
                 }
             } else {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 HardwareChipToggle(
-                    label = "LOAD ACTIVE AUDIO TO SLOT A REFINER",
+                    label = "LOAD SLOT A TO REFINER",
                     selected = false,
                     onClick = { onLoadSlotIntoRefiner(0) },
                     accentColor = AmberHot,
@@ -554,83 +489,60 @@ fun SamplesSpokeScreen(
             }
         }
 
-        // 3B. 12-Module Hardware Sampler (AudioEngine + jump3r MP3)
+        // 4. Illuminated 12-Module MPC/Koala Sampler Grid
         val activeModule = normalizedSamplerSlots[selectedSamplerIdx.coerceIn(0, SAMPLER_MODULE_COUNT - 1)]
         HardwarePanel(
-            borderColor = NeonCyan.copy(alpha = 0.6f),
+            borderColor = NeonCyan.copy(alpha = 0.5f),
             modifier = Modifier.testTag("hardware_sampler_12_panel")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "12-MODULE HARDWARE SAMPLER (AUDIOENGINE)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = NeonCyan,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val loadedCount = normalizedSamplerSlots.count { it.hasSample }
-                    val playingCount = normalizedSamplerSlots.count { it.isPlaying }
-                    Text(
-                        text = "$loadedCount/12 LOADED · $playingCount ACTIVE · MP3 (JUMP3R) & WAV",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HardwareChipToggle(
-                        label = "STOP ALL",
-                        selected = false,
-                        onClick = onStopAllSamplerModules,
-                        accentColor = TacCoral,
-                        modifier = Modifier.testTag("sampler_stop_all")
-                    )
-                    HardwareChipToggle(
-                        label = "BOUNCE -> DECK",
-                        selected = false,
-                        onClick = onBounceSamplerToDeck,
-                        accentColor = VioletMod,
-                        modifier = Modifier.testTag("sampler_bounce_deck")
-                    )
-                }
+            val loadedCount = normalizedSamplerSlots.count { it.hasSample }
+            val playingCount = normalizedSamplerSlots.count { it.isPlaying }
+            StudioSectionHeader(
+                title = "12-MODULE SAMPLER",
+                subtitle = "$loadedCount/12 LOADED • $playingCount ACTIVE • MP3/WAV",
+                accentColor = NeonCyan
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StudioActionStrip {
+                HardwareChipToggle(
+                    label = "STOP ALL",
+                    selected = false,
+                    onClick = onStopAllSamplerModules,
+                    accentColor = TacCoral,
+                    modifier = Modifier.testTag("sampler_stop_all")
+                )
+                HardwareChipToggle(
+                    label = "BOUNCE -> DECK",
+                    selected = false,
+                    onClick = onBounceSamplerToDeck,
+                    accentColor = VioletMod,
+                    modifier = Modifier.testTag("sampler_bounce_deck")
+                )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Fixed-height 3x4 (or 4x3 on wide screens) hardware trigger pad grid
+            Spacer(modifier = Modifier.height(10.dp))
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val columns = if (maxWidth >= 580.dp) 4 else 3
                 val rows = normalizedSamplerSlots.chunked(columns)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     rows.forEach { rowSlots ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             rowSlots.forEach { modSlot ->
                                 val isSel = modSlot.index == selectedSamplerIdx
-                                val borderColor = when {
+                                val padAccent = when {
                                     modSlot.isPlaying -> EmeraldSignal
                                     isSel -> NeonCyan
-                                    modSlot.hasSample -> AmberHot.copy(alpha = 0.65f)
-                                    else -> HairlineDivider
-                                }
-                                val bgColor = when {
-                                    modSlot.isPlaying -> EmeraldSignal.copy(alpha = 0.18f)
-                                    isSel -> NeonCyan.copy(alpha = 0.14f)
-                                    else -> ElevatedBezel
+                                    modSlot.hasSample -> AmberHot
+                                    else -> SurfaceHighlight
                                 }
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(84.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .height(80.dp)
+                                        .clip(RoundedCornerShape(12.dp))
                                         .clickable {
                                             selectedSamplerIdx = modSlot.index
                                             if (modSlot.hasSample) {
@@ -642,71 +554,101 @@ fun SamplesSpokeScreen(
                                             }
                                         }
                                         .testTag("sampler_pad_${modSlot.index}"),
-                                    color = bgColor,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(if (isSel || modSlot.isPlaying) 1.5.dp else 1.dp, borderColor)
+                                    color = Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(
+                                        width = if (isSel || modSlot.isPlaying) 1.5.dp else 0.75.dp,
+                                        color = padAccent.copy(alpha = if (modSlot.hasSample || isSel) 0.8f else 0.35f)
+                                    )
                                 ) {
-                                    Column(
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = modSlot.label,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (modSlot.isPlaying) EmeraldSignal else if (isSel) NeonCyan else TextPrimary
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        if (modSlot.isPlaying) EmeraldSignal.copy(alpha = 0.24f)
+                                                        else if (isSel) NeonCyan.copy(alpha = 0.16f)
+                                                        else ElevatedBezel.copy(alpha = 0.5f),
+                                                        SegmentedTrackBg
+                                                    )
+                                                )
                                             )
+                                    ) {
+                                        if (modSlot.isPlaying || modSlot.hasSample) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(3.dp)
+                                                    .background(padAccent.copy(alpha = if (modSlot.isPlaying) 1f else 0.55f))
+                                                    .align(Alignment.BottomCenter)
+                                            )
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                            verticalArrangement = Arrangement.SpaceBetween
+                                        ) {
                                             Row(
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                if (modSlot.isLocked) {
-                                                    Icon(
-                                                        imageVector = Icons.Filled.Lock,
-                                                        contentDescription = "Locked",
-                                                        tint = AmberHot,
-                                                        modifier = Modifier.size(12.dp)
+                                                Text(
+                                                    text = modSlot.label,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = if (modSlot.isPlaying) EmeraldSignal else if (isSel) NeonCyan else TextPrimary,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    if (modSlot.isLocked) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Lock,
+                                                            contentDescription = "Locked",
+                                                            tint = AmberHot,
+                                                            modifier = Modifier.size(11.dp)
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(7.dp)
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(
+                                                                when {
+                                                                    modSlot.isPlaying -> EmeraldSignal
+                                                                    modSlot.hasSample -> AmberHot
+                                                                    else -> HairlineDivider.copy(alpha = 0.5f)
+                                                                }
+                                                            )
                                                     )
                                                 }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(8.dp)
-                                                        .clip(RoundedCornerShape(4.dp))
-                                                        .background(
-                                                            when {
-                                                                modSlot.isPlaying -> EmeraldSignal
-                                                                modSlot.hasSample -> AmberHot
-                                                                else -> HairlineDivider
-                                                            }
-                                                        )
-                                                )
                                             }
+                                            Text(
+                                                text = modSlot.sampleName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (modSlot.hasSample) TextPrimary else TextMuted,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (modSlot.hasSample) {
+                                                    "${modSlot.sourceFormatTag} · ${"%.1f".format(modSlot.buffer?.durationSeconds ?: 0f)}s"
+                                                } else {
+                                                    "EMPTY"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (modSlot.isPlaying) EmeraldSignal else TextMuted,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
-                                        Text(
-                                            text = modSlot.sampleName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (modSlot.hasSample) TextPrimary else TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (modSlot.hasSample) {
-                                                "${modSlot.sourceFormatTag} · ${"%.1f".format(modSlot.buffer?.durationSeconds ?: 0f)}s"
-                                            } else {
-                                                "TAP TO SELECT"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (modSlot.isPlaying) EmeraldSignal else TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
                                     }
                                 }
                             }
@@ -721,13 +663,12 @@ fun SamplesSpokeScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-
-            // Selected Module Detail & Controls
+            // Selected Module Detail Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = ObsidianChassis,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, HairlineDivider)
+                color = SegmentedTrackBg,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.75.dp, SurfaceHighlight.copy(alpha = 0.35f))
             ) {
                 Column(
                     modifier = Modifier.padding(10.dp),
@@ -739,38 +680,34 @@ fun SamplesSpokeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "MODULE ${activeModule.label}: ${activeModule.sampleName}",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "${activeModule.label} • ${activeModule.sampleName}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = NeonCyan,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).padding(end = 6.dp)
                         )
                         Text(
                             text = if (activeModule.hasSample) activeModule.sourceFormatTag else "NO SAMPLE",
                             style = MaterialTheme.typography.labelSmall,
                             color = AmberHot,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    StudioActionStrip {
                         Button(
                             onClick = {
-                                if (activeModule.isPlaying) {
-                                    onStopSamplerModule(activeModule.index)
-                                } else {
-                                    onTriggerSamplerModule(activeModule.index)
-                                }
+                                if (activeModule.isPlaying) onStopSamplerModule(activeModule.index)
+                                else onTriggerSamplerModule(activeModule.index)
                             },
                             enabled = activeModule.hasSample,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (activeModule.isPlaying) TacCoral else EmeraldSignal
                             ),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("sampler_trigger_selected")
@@ -778,16 +715,18 @@ fun SamplesSpokeScreen(
                             Icon(
                                 imageVector = if (activeModule.isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
                                 contentDescription = "Trigger or stop module",
-                                tint = ObsidianChassis
+                                tint = ObsidianChassis,
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (activeModule.isPlaying) "STOP" else "TRIGGER",
+                                text = if (activeModule.isPlaying) "STOP" else "TRIG",
                                 color = ObsidianChassis,
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
-
                         if (hasEditorAudio) {
                             HardwareChipToggle(
                                 label = "DECK -> ${activeModule.label}",
@@ -798,7 +737,7 @@ fun SamplesSpokeScreen(
                             )
                         }
                         HardwareChipToggle(
-                            label = "IMPORT MP3/WAV",
+                            label = "IMPORT",
                             selected = false,
                             onClick = { onImportFileToSamplerModule(activeModule.index) },
                             accentColor = AmberHot,
@@ -830,7 +769,7 @@ fun SamplesSpokeScreen(
                     }
 
                     HardwareParameterSlider(
-                        label = "MODULE GAIN",
+                        label = "GAIN",
                         valueText = "${(activeModule.gain * 100).toInt()}%",
                         value = activeModule.gain,
                         valueRange = 0f..1.5f,
@@ -839,11 +778,11 @@ fun SamplesSpokeScreen(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             HardwareParameterSlider(
-                                label = "PAN L/R",
+                                label = "PAN",
                                 valueText = "${(activeModule.pan * 100).toInt()}%",
                                 value = activeModule.pan,
                                 valueRange = -1f..1f,
@@ -866,34 +805,52 @@ fun SamplesSpokeScreen(
             }
         }
 
-        // 4. Saved .WAV Takes Bank
+        // 5. Horizontal Saved .WAV Sample Bank
         if (savedTakes.isNotEmpty()) {
             HardwarePanel {
-                Text("LOCAL .WAV SAMPLE BANK", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                StudioSectionHeader(
+                    title = "LOCAL .WAV BANK",
+                    subtitle = "${savedTakes.size} FILES",
+                    accentColor = NeonCyan
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     savedTakes.forEach { take ->
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { onLoadSavedTake(take) },
-                            color = ElevatedBezel,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, HairlineDivider)
+                            color = SegmentedTrackBg,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(0.75.dp, SurfaceHighlight.copy(alpha = 0.45f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Filled.Waves, contentDescription = null, tint = NeonCyan)
+                                Icon(Icons.Filled.Waves, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
                                 Column {
-                                    Text(take.name, style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                                    Text("${"%.2f".format(take.durationSec)}s", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                    Text(
+                                        text = take.name,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${"%.2f".format(take.durationSec)}s",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }

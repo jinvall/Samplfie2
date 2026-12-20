@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.tuner.TunerInputSource
 import com.example.tuner.TuningPreset
@@ -216,11 +217,13 @@ fun TunerSpokeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = reading.fullNote,
                             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                             color = meterColor,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.testTag("tuner_note_readout")
                         )
                         Text(
@@ -230,7 +233,9 @@ fun TunerSpokeScreen(
                                 "Play instrument, sing into mic, or tap RE-ANALYZE DECK"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
+                            color = TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
@@ -241,12 +246,16 @@ fun TunerSpokeScreen(
                                 "-- ¢"
                             },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = meterColor
+                            color = meterColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Text(
                             text = "CONF ${(reading.confidence * 100).toInt()}%",
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
+                            color = TextMuted,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

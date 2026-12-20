@@ -162,12 +162,18 @@ fun SecretsVaultDialog(
                             Text(
                                 text = "DISBAND STEM API KEY",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = NeonCyan
+                                color = NeonCyan,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 6.dp)
                             )
                             Text(
                                 text = if (secretsState.hasDisbandKey) "SET" else "MISSING",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (secretsState.hasDisbandKey) EmeraldSignal else TacCoral,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.testTag("secrets_disband_status")
                             )
                         }
@@ -266,12 +272,18 @@ fun SecretsVaultDialog(
                             Text(
                                 text = "MVSEP API TOKEN (MVSEP.COM)",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MagentaFx
+                                color = MagentaFx,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 6.dp)
                             )
                             Text(
                                 text = if (secretsState.hasMvsepKey) "SET" else "MISSING",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (secretsState.hasMvsepKey) EmeraldSignal else TacCoral,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.testTag("secrets_mvsep_status")
                             )
                         }
@@ -845,10 +857,9 @@ fun DisbandStemSeparationPanel(
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedTextField(
                     value = stemState.customMvsepSepType,
@@ -856,16 +867,16 @@ fun DisbandStemSeparationPanel(
                         val digits = raw.filter { it.isDigit() }.take(4)
                         onSetCustomMvsepSepType(digits)
                     },
-                    label = { Text("Custom ID") },
+                    label = { Text("Custom ID", maxLines = 1, softWrap = false) },
                     singleLine = true,
                     maxLines = 1,
                     modifier = Modifier
-                        .width(104.dp)
+                        .width(120.dp)
                         .heightIn(max = 58.dp)
                         .testTag("mvsep_custom_septype_input")
                 )
                 FlowRow(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -1151,17 +1162,23 @@ fun DisbandStemSeparationPanel(
         // Separated Stem Outputs
         if (stemState.separatedStems.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "SEPARATED STEMS (${stemState.separatedStems.size})",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = EmeraldSignal
+                    color = EmeraldSignal,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     HardwareChipToggle(
                         label = "ALL -> LOOPS",
                         selected = false,
@@ -1222,12 +1239,18 @@ private fun SeparatedStemRow(
                 Text(
                     text = stem.label.uppercase(),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = NeonCyan
+                    color = NeonCyan,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 6.dp)
                 )
                 Text(
                     text = "${"%.2f".format(stem.buffer.durationSeconds)}s • ${stem.sizeBytes / 1024}KB",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             FlowRow(

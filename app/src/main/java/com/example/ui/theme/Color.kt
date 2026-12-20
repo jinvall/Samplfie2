@@ -22,3 +22,11 @@ val AmberHot = Color(0xFFFFA000)
 val EmeraldSignal = Color(0xFF00E676)
 val VioletMod = Color(0xFFB388FF)
 val MagentaFx = Color(0xFFFF4081)
+
+// Modern Studio Surface Depth Tokens
+val SurfaceRecessed = Color(0xFF090A0E)
+val SurfaceCardTop = Color(0xFF1F232E)
+val SurfaceCardBottom = Color(0xFF14171F)
+val SurfaceHighlight = Color(0xFF383E52)
+val SegmentedTrackBg = Color(0xFF0B0C10)
+

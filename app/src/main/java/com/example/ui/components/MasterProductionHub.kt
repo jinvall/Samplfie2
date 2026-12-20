@@ -583,7 +583,11 @@ fun WideCircularProductionSidebar(
                 Text(
                     text = "CIRCULAR STUDIO HUB",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = NeonCyan
+                    color = NeonCyan,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 6.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HardwareChipToggle(

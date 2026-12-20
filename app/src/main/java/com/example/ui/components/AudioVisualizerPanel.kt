@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -107,60 +108,56 @@ fun AudioVisualizerPanel(
             else -> HairlineDivider
         }
     ) {
-        // Header row: Visualizer mode tabs + selection & FX cues
-        Row(
+        // Header: Single-row recessed segmented mode bar + crisp readout strip
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            FlowRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                VisualizerMode.entries.forEach { mode ->
-                    val selected = mode == visualizerMode
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onModeChange(mode) }
-                            .testTag("vis_mode_${mode.name.lowercase()}"),
-                        color = if (selected) NeonCyan.copy(alpha = 0.2f) else ObsidianChassis,
-                        border = BorderStroke(1.dp, if (selected) NeonCyan else HairlineDivider),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) NeonCyan else TextSecondary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
+            StudioSegmentedBar(
+                items = VisualizerMode.entries,
+                selectedItem = visualizerMode,
+                labelOf = { it.label },
+                onSelect = onModeChange,
+                accentColor = NeonCyan,
+                tagOf = { "vis_mode_${it.name.lowercase()}" }
+            )
 
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(start = 6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val selDur = ((selectionEnd - selectionStart) * durationSec).coerceAtLeast(0f)
-                Text(
-                    text = if (isRecording) "REC IN" else "${"%.2f".format(selDur)}s/${"%.2f".format(durationSec)}s",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isRecording) TacCoral else TextSecondary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HardwareLedIndicator(
+                        active = isRecording || isPlaying,
+                        color = if (isRecording) TacCoral else EmeraldSignal,
+                        sizeDp = 7
+                    )
+                    Text(
+                        text = if (isRecording) "REC IN" else "SEL ${"%.2f".format(selDur)}s / ${"%.2f".format(durationSec)}s",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isRecording) TacCoral else TextSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
                 if (activeFxCount > 0) {
                     Surface(
-                        color = if (isMasterBypass) AmberHot.copy(alpha = 0.15f) else VioletMod.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, if (isMasterBypass) AmberHot else VioletMod)
+                        color = if (isMasterBypass) AmberHot.copy(alpha = 0.14f) else VioletMod.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, (if (isMasterBypass) AmberHot else VioletMod).copy(alpha = 0.6f))
                     ) {
                         Text(
                             text = if (isMasterBypass) "DRY A/B" else "DSP ON",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isMasterBypass) AmberHot else VioletMod,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -439,17 +436,25 @@ private fun SpectrogramCanvas(
                 Text(
                     text = "${spectrogram.maxFreqHz.toInt()}Hz",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextPrimary.copy(alpha = 0.85f)
+                    color = TextPrimary.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = "BOX ${min(freqLowHz, freqHighHz).toInt()}–${max(freqLowHz, freqHighHz).toInt()}Hz (${palette.name.take(14)})",
                     style = MaterialTheme.typography.labelSmall,
-                    color = AmberHot
+                    color = AmberHot,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp).weight(1f, fill = false)
                 )
                 Text(
                     text = "${spectrogram.minFreqHz.toInt()}Hz↓",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -639,18 +644,24 @@ private fun WaveformCanvas(
                 text = "0dB",
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
                 color = TextMuted.copy(alpha = 0.65f),
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 3.dp)
             )
             Text(
                 text = "-6dB",
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
                 color = TextMuted.copy(alpha = 0.52f),
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 22.dp)
             )
             Text(
                 text = "-∞",
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
                 color = TextMuted.copy(alpha = 0.48f),
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)
             )
             // Time ruler ticks along bottom edge
@@ -662,11 +673,11 @@ private fun WaveformCanvas(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("0.0s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f))
-                    Text("${"%.2f".format(durationSec * 0.25f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.55f))
-                    Text("${"%.2f".format(durationSec * 0.5f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f))
-                    Text("${"%.2f".format(durationSec * 0.75f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.55f))
-                    Text("${"%.2f".format(durationSec)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f))
+                    Text("0.0s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
+                    Text("${"%.2f".format(durationSec * 0.25f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.55f), maxLines = 1, softWrap = false)
+                    Text("${"%.2f".format(durationSec * 0.5f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
+                    Text("${"%.2f".format(durationSec * 0.75f)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.55f), maxLines = 1, softWrap = false)
+                    Text("${"%.2f".format(durationSec)}s", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TextMuted.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -745,7 +756,9 @@ private fun SpectrumAnalyzerCanvas(
                 Text(
                     text = freq,
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted.copy(alpha = 0.7f)
+                    color = TextMuted.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

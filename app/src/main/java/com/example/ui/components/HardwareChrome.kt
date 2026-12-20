@@ -5,17 +5,21 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,11 +38,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,13 +53,17 @@ import androidx.compose.ui.unit.sp
 import com.example.config.RigConfig
 import com.example.ui.StudioSpoke
 import com.example.ui.theme.AmberHot
-import com.example.ui.theme.BrushedPanel
 import com.example.ui.theme.ElevatedBezel
 import com.example.ui.theme.EmeraldSignal
 import com.example.ui.theme.GunmetalDeck
 import com.example.ui.theme.HairlineDivider
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianChassis
+import com.example.ui.theme.SegmentedTrackBg
+import com.example.ui.theme.SurfaceCardBottom
+import com.example.ui.theme.SurfaceCardTop
+import com.example.ui.theme.SurfaceHighlight
+import com.example.ui.theme.SurfaceRecessed
 import com.example.ui.theme.TacCoral
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -77,183 +87,217 @@ fun HardwareTopRack(
     onExportMp3Click: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, HairlineDivider.copy(alpha = 0.9f)),
-        tonalElevation = 2.dp
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            ElevatedBezel.copy(alpha = 0.85f),
-                            GunmetalDeck,
-                            ObsidianChassis.copy(alpha = 0.95f)
-                        )
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF1A1D26),
+                        SurfaceRecessed.copy(alpha = 0.96f)
                     )
                 )
+            )
+            .drawBehind {
+                drawLine(
+                    color = SurfaceHighlight.copy(alpha = 0.55f),
+                    start = Offset(0f, size.height - 1f),
+                    end = Offset(size.width, size.height - 1f),
+                    strokeWidth = 1f
+                )
+            }
+    ) {
+        val showBpmBadge = maxWidth >= 380.dp
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            val showBpmBadge = maxWidth >= 380.dp
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (selectedSpoke != StudioSpoke.BOOTH) {
-                        Surface(
-                            color = NeonCyan.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, NeonCyan),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onReturnToBooth)
-                                .testTag("top_booth_button")
+                if (selectedSpoke != StudioSpoke.BOOTH) {
+                    Surface(
+                        color = NeonCyan.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onReturnToBooth)
+                            .testTag("top_booth_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Hub,
-                                    contentDescription = "Return to Production Booth Hub",
-                                    tint = NeonCyan,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text("BOOTH", style = MaterialTheme.typography.labelSmall, color = NeonCyan)
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Hub,
+                                contentDescription = "Return to Production Booth Hub",
+                                tint = NeonCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "BOOTH",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = NeonCyan,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
-                    } else {
-                        HardwareLedIndicator(
-                            active = true,
-                            color = if (isRecording || isBandRecording) TacCoral else NeonCyan,
-                            sizeDp = 10
-                        )
                     }
+                } else {
+                    HardwareLedIndicator(
+                        active = true,
+                        color = if (isRecording || isBandRecording) TacCoral else NeonCyan,
+                        sizeDp = 9
+                    )
+                }
 
-                    Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (selectedSpoke == StudioSpoke.BOOTH) "SAMPLFIE2" else selectedSpoke.shortLabel,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${rigConfig.sampleRate / 1000}kHz • ${rigConfig.channels}CH • B${rigConfig.bufferSize} • ${rigConfig.protocol.label}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = TextMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("top_rig_summary")
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (showBpmBadge) {
+                    Surface(
+                        color = AmberHot.copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, AmberHot.copy(alpha = 0.28f))
+                    ) {
                         Text(
-                            text = if (selectedSpoke == StudioSpoke.BOOTH) "SAMPLFIE2" else "SAMPLFIE2 · ${selectedSpoke.shortLabel}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary,
+                            text = "${bpm.toInt()} BPM",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = AmberHot,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${rigConfig.sampleRate / 1000}kHz • ${rigConfig.channels}CH • B${rigConfig.bufferSize} • ${rigConfig.protocol.label}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("top_rig_summary")
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                         )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                val pillColor = when {
+                    isBandRecording -> TacCoral
+                    connectedPeerCount > 0 -> EmeraldSignal
+                    else -> TextSecondary
+                }
+                Surface(
+                    color = if (connectedPeerCount > 0 || isBandRecording) {
+                        pillColor.copy(alpha = 0.16f)
+                    } else {
+                        SegmentedTrackBg
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (connectedPeerCount > 0 || isBandRecording) pillColor.copy(alpha = 0.6f) else SurfaceHighlight.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenCollabDialog)
+                        .testTag("top_collab_pill")
                 ) {
-                    if (showBpmBadge) {
-                        Surface(
-                            color = ObsidianChassis,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, AmberHot.copy(alpha = 0.45f))
-                        ) {
-                            Text(
-                                text = "${bpm.toInt()} BPM",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AmberHot,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    val pillColor = when {
-                        isBandRecording -> TacCoral
-                        connectedPeerCount > 0 -> EmeraldSignal
-                        else -> NeonCyan
-                    }
-                    Surface(
-                        color = if (connectedPeerCount > 0 || isBandRecording) pillColor.copy(alpha = 0.18f) else BrushedPanel,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, if (connectedPeerCount > 0 || isBandRecording) pillColor else HairlineDivider),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenCollabDialog)
-                            .testTag("top_collab_pill")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            HardwareLedIndicator(
-                                active = connectedPeerCount > 0 || isBandRecording,
-                                color = pillColor,
-                                sizeDp = 6
-                            )
-                            Text(
-                                text = if (isBandRecording) "REC" else "$connectedPeerCount/4",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (connectedPeerCount > 0 || isBandRecording) pillColor else TextSecondary
-                            )
-                        }
-                    }
-
-                    Surface(
-                        color = if (isMasterBypass) ElevatedBezel else if (activeFxCount > 0) NeonCyan.copy(alpha = 0.16f) else BrushedPanel,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isMasterBypass) AmberHot else if (activeFxCount > 0) NeonCyan else HairlineDivider
+                        HardwareLedIndicator(
+                            active = connectedPeerCount > 0 || isBandRecording,
+                            color = if (isBandRecording) TacCoral else if (connectedPeerCount > 0) EmeraldSignal else NeonCyan,
+                            sizeDp = 6
                         )
-                    ) {
                         Text(
-                            text = if (isMasterBypass) "BYP" else "FX $activeFxCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isMasterBypass) AmberHot else if (activeFxCount > 0) NeonCyan else TextMuted,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
+                            text = if (isBandRecording) "REC" else "$connectedPeerCount/4",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = pillColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
+                }
 
-                    IconButton(
-                        onClick = onOpenSecretsVault,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("top_secrets_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Key,
-                            contentDescription = "Keys and Secrets Store",
-                            tint = if (hasDisbandKey) EmeraldSignal else AmberHot
-                        )
-                    }
+                Surface(
+                    color = when {
+                        isMasterBypass -> AmberHot.copy(alpha = 0.14f)
+                        activeFxCount > 0 -> NeonCyan.copy(alpha = 0.14f)
+                        else -> SegmentedTrackBg
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            isMasterBypass -> AmberHot.copy(alpha = 0.5f)
+                            activeFxCount > 0 -> NeonCyan.copy(alpha = 0.45f)
+                            else -> SurfaceHighlight.copy(alpha = 0.4f)
+                        }
+                    )
+                ) {
+                    Text(
+                        text = if (isMasterBypass) "BYP" else "FX $activeFxCount",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = if (isMasterBypass) AmberHot else if (activeFxCount > 0) NeonCyan else TextMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
 
-                    IconButton(
-                        onClick = onExportMp3Click,
-                        enabled = hasAudio,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("top_export_mp3_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = "Export MP3",
-                            tint = if (hasAudio) EmeraldSignal else TextMuted
-                        )
-                    }
+                IconButton(
+                    onClick = onOpenSecretsVault,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("top_secrets_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Key,
+                        contentDescription = "Keys and Secrets Store",
+                        tint = if (hasDisbandKey) EmeraldSignal else AmberHot,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onExportMp3Click,
+                    enabled = hasAudio,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("top_export_mp3_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = "Export MP3",
+                        tint = if (hasAudio) EmeraldSignal else TextMuted,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
         }
@@ -275,14 +319,14 @@ fun HardwareLedIndicator(
                 brush = Brush.radialGradient(
                     colors = listOf(color.copy(alpha = 0.55f), Color.Transparent),
                     center = c,
-                    radius = r * 1.9f
+                    radius = r * 2.1f
                 ),
-                radius = r * 1.9f,
+                radius = r * 2.1f,
                 center = c
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.9f), color, color.copy(alpha = 0.7f)),
+                    colors = listOf(Color.White.copy(alpha = 0.9f), color, color.copy(alpha = 0.72f)),
                     center = Offset(c.x - r * 0.2f, c.y - r * 0.2f),
                     radius = r
                 ),
@@ -290,8 +334,13 @@ fun HardwareLedIndicator(
                 center = c
             )
         } else {
-            drawCircle(color = TextMuted.copy(alpha = 0.28f), radius = r, center = c)
-            drawCircle(color = HairlineDivider, radius = r, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+            drawCircle(color = TextMuted.copy(alpha = 0.26f), radius = r, center = c)
+            drawCircle(
+                color = SurfaceHighlight.copy(alpha = 0.6f),
+                radius = r,
+                center = c,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+            )
         }
     }
 }
@@ -299,14 +348,18 @@ fun HardwareLedIndicator(
 @Composable
 fun HardwarePanel(
     modifier: Modifier = Modifier,
-    borderColor: Color = HairlineDivider,
+    borderColor: Color = SurfaceHighlight.copy(alpha = 0.4f),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val isAccent = borderColor != HairlineDivider && borderColor != SurfaceHighlight.copy(alpha = 0.4f)
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = Color.Transparent,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(
+            width = if (isAccent) 1.dp else 0.75.dp,
+            color = if (isAccent) borderColor.copy(alpha = 0.55f) else SurfaceHighlight.copy(alpha = 0.32f)
+        ),
         tonalElevation = 1.dp
     ) {
         Column(
@@ -314,15 +367,204 @@ fun HardwarePanel(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            ElevatedBezel.copy(alpha = 0.38f),
-                            BrushedPanel,
-                            GunmetalDeck.copy(alpha = 0.96f)
+                            SurfaceCardTop.copy(alpha = 0.95f),
+                            SurfaceCardBottom.copy(alpha = 0.98f)
                         )
                     )
                 )
+                .drawBehind {
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.06f),
+                                Color.Transparent
+                            )
+                        ),
+                        start = Offset(12.dp.toPx(), 1f),
+                        end = Offset(size.width - 12.dp.toPx(), 1f),
+                        strokeWidth = 1f
+                    )
+                }
                 .padding(12.dp),
             content = content
         )
+    }
+}
+
+/**
+ * Modern single-row studio header with a glowing vertical accent spine,
+ * crisp title/subtitle, and optional trailing control.
+ */
+@Composable
+fun StudioSectionHeader(
+    title: String,
+    subtitle: String? = null,
+    accentColor: Color = NeonCyan,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable RowScope.() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = if (trailing != null) 8.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(if (subtitle != null) 28.dp else 16.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accentColor)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp
+                    ),
+                    color = TextPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor.copy(alpha = 0.88f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        if (trailing != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                content = trailing
+            )
+        }
+    }
+}
+
+/**
+ * Single-row horizontally scrollable action rail that replaces cluttered multi-row pill walls.
+ */
+@Composable
+fun StudioActionStrip(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+/**
+ * Recessed modern pill-track segmented selector (inspired by Logic Pro for iPad / Ableton Note).
+ */
+@Composable
+fun <T> StudioSegmentedBar(
+    items: List<T>,
+    selectedItem: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    accentColor: Color = NeonCyan,
+    tagOf: ((T) -> String)? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = SegmentedTrackBg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(0.75.dp, SurfaceHighlight.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { item ->
+                val selected = item == selectedItem
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onSelect(item) }
+                        .then(if (tagOf != null) Modifier.testTag(tagOf(item)) else Modifier),
+                    color = if (selected) accentColor.copy(alpha = 0.18f) else Color.Transparent,
+                    border = if (selected) BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)) else null,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = labelOf(item),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (selected) accentColor else TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Sleek icon-first tactile control button for transport, track, and lane actions.
+ */
+@Composable
+fun StudioCompactIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = TextPrimary,
+    active: Boolean = false,
+    accentColor: Color = NeonCyan,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        color = if (active) accentColor.copy(alpha = 0.2f) else SegmentedTrackBg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (active) accentColor.copy(alpha = 0.7f) else SurfaceHighlight.copy(alpha = 0.4f)
+        )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (active) accentColor else tint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
@@ -345,14 +587,31 @@ fun HardwareParameterSlider(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (enabled) TextSecondary else TextMuted
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.6.sp
+                ),
+                color = if (enabled) TextSecondary else TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp)
             )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (enabled) accentColor else TextMuted
-            )
+            Surface(
+                color = SegmentedTrackBg,
+                shape = RoundedCornerShape(5.dp)
+            ) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (enabled) accentColor else TextMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
         }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
@@ -361,14 +620,14 @@ fun HardwareParameterSlider(
             enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(32.dp)
                 .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
             colors = SliderDefaults.colors(
                 thumbColor = accentColor,
                 activeTrackColor = accentColor,
-                inactiveTrackColor = ObsidianChassis,
+                inactiveTrackColor = SegmentedTrackBg,
                 disabledThumbColor = TextMuted,
-                disabledActiveTrackColor = TextMuted.copy(alpha = 0.4f)
+                disabledActiveTrackColor = TextMuted.copy(alpha = 0.35f)
             )
         )
     }
@@ -389,19 +648,22 @@ fun VuPeakMeterBar(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = TextSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.width(34.dp)
             )
             Canvas(
                 modifier = Modifier
                     .weight(1f)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(ObsidianChassis)
-                    .border(1.dp, HairlineDivider.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(SegmentedTrackBg)
+                    .border(0.75.dp, SurfaceHighlight.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
             ) {
-                val segments = 24
+                val segments = 28
                 val gap = 2.dp.toPx()
                 val segW = (size.width - gap * (segments - 1)) / segments
                 val litPeak = (peak.coerceIn(0f, 1f) * segments).toInt()
@@ -410,19 +672,19 @@ fun VuPeakMeterBar(
                 for (i in 0 until segments) {
                     val segColor = when {
                         i >= segments - 3 -> TacCoral
-                        i >= segments - 7 -> AmberHot
+                        i >= segments - 8 -> AmberHot
                         else -> EmeraldSignal
                     }
                     val alpha = when {
-                        i < litRms -> 1f
-                        i < litPeak -> 0.78f
-                        else -> 0.14f
+                        i < litRms -> 0.96f
+                        i < litPeak -> 0.72f
+                        else -> 0.12f
                     }
                     drawRoundRect(
                         color = segColor.copy(alpha = alpha),
                         topLeft = Offset(i * (segW + gap), 2f),
                         size = Size(segW, size.height - 4f),
-                        cornerRadius = CornerRadius(2f, 2f)
+                        cornerRadius = CornerRadius(3f, 3f)
                     )
                 }
             }
@@ -433,22 +695,26 @@ fun VuPeakMeterBar(
             }
             Text(
                 text = dbLabel,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (peak > 0.92f) TacCoral else TextSecondary,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.width(48.dp)
             )
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 42.dp, end = 56.dp, top = 1.dp),
+                .padding(start = 42.dp, end = 56.dp, top = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             listOf("-36", "-18", "-12", "-6", "0dB").forEach { tick ->
                 Text(
                     text = tick,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                    color = if (tick == "0dB") TacCoral.copy(alpha = 0.7f) else TextMuted.copy(alpha = 0.7f)
+                    color = if (tick == "0dB") TacCoral.copy(alpha = 0.65f) else TextMuted.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -466,11 +732,14 @@ fun HardwareChipToggle(
     Surface(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
-        color = if (selected) accentColor.copy(alpha = 0.2f) else ObsidianChassis,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (selected) accentColor else HairlineDivider)
+        color = if (selected) accentColor.copy(alpha = 0.18f) else SegmentedTrackBg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = if (selected) 1.dp else 0.75.dp,
+            color = if (selected) accentColor.copy(alpha = 0.8f) else SurfaceHighlight.copy(alpha = 0.42f)
+        )
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -478,9 +747,14 @@ fun HardwareChipToggle(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    letterSpacing = 0.4.sp
+                ),
                 color = if (selected) accentColor else TextSecondary,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

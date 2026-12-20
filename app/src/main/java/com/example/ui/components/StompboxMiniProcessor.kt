@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dsp.StompboxMasterState
 import com.example.ui.theme.AmberHot
@@ -90,7 +91,8 @@ fun StompboxMiniProcessor(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f).padding(end = 6.dp)
                 ) {
                     HardwareLedIndicator(
                         active = stompbox.engaged,
@@ -101,12 +103,18 @@ fun StompboxMiniProcessor(
                         Text(
                             text = "STOMPBOX MASTER FX",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (stompbox.engaged) "ACTIVE • ${stompbox.liveMode.title}" else "TRUE BYPASS",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (stompbox.engaged) EmeraldSignal else TextMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("stomp_status_text")
                         )
                     }

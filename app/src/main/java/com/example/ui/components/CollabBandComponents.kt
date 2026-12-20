@@ -424,12 +424,18 @@ fun CollabConnectDialog(
                             Text(
                                 text = "NEARBY & KNOWN PEERS (${peers.size})",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = EmeraldSignal
+                                color = EmeraldSignal,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 6.dp)
                             )
                             Text(
                                 text = "MAX $MAX_COLLAB_PEERS LIVE",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary
+                                color = TextSecondary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         if (peers.isEmpty()) {

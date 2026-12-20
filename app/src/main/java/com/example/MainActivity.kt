@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -958,47 +959,50 @@ private fun StudioSpokeBottomDock(
     val visibleDock = dockSpokes.ifEmpty { StudioSpoke.entries }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = GunmetalDeck,
-        border = BorderStroke(1.dp, HairlineDivider),
-        tonalElevation = 3.dp
+        color = ObsidianChassis.copy(alpha = 0.96f),
+        border = BorderStroke(0.75.dp, HairlineDivider.copy(alpha = 0.45f)),
+        tonalElevation = 4.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             visibleDock.forEach { spoke ->
                 val isSelected = selectedSpoke == spoke
                 Surface(
                     modifier = Modifier
-                        .widthIn(min = 48.dp)
+                        .widthIn(min = 52.dp)
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onSelectSpoke(spoke) }
                         .testTag("nav_tab_${spoke.name.lowercase()}"),
-                    color = if (isSelected) NeonCyan.copy(alpha = 0.22f) else ObsidianChassis.copy(alpha = 0.4f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (isSelected) NeonCyan else HairlineDivider.copy(alpha = 0.6f))
+                    color = if (isSelected) NeonCyan.copy(alpha = 0.16f) else GunmetalDeck.copy(alpha = 0.0f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = if (isSelected) BorderStroke(1.dp, NeonCyan.copy(alpha = 0.65f)) else null
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(
                             imageVector = spokeIcon(spoke),
                             contentDescription = spoke.fullTitle,
-                            tint = if (isSelected) NeonCyan else TextSecondary,
-                            modifier = Modifier.size(18.dp)
+                            tint = if (isSelected) NeonCyan else TextSecondary.copy(alpha = 0.85f),
+                            modifier = Modifier.size(19.dp)
                         )
                         Text(
                             text = spoke.shortLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) NeonCyan else TextSecondary,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) NeonCyan else TextSecondary.copy(alpha = 0.78f),
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

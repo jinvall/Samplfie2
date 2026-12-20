@@ -83,7 +83,7 @@ class Stage5ComposeConsoleTest {
         // Switch visualizer modes & extract/undo
         composeRule.onNodeWithTag("vis_mode_spectrum").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("spectrum_canvas").assertIsDisplayed()
+        composeRule.onNodeWithTag("spectrum_canvas").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("vis_mode_dual").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("extract_selection_button").performScrollTo().performClick()
@@ -121,6 +121,7 @@ class Stage5ComposeConsoleTest {
                 true
             }.getOrDefault(false)
         }
+        composeRule.onNodeWithTag("loop_refine_commit").performScrollTo()
         composeRule.onNodeWithTag("loop_refine_zerocross").performScrollTo().performClick()
         composeRule.onNodeWithTag("loop_refine_normalize").performScrollTo().performClick()
         composeRule.onNodeWithTag("loop_refine_commit").performScrollTo().performClick()

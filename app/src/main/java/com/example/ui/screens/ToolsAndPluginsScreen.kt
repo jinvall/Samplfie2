@@ -823,15 +823,17 @@ fun ToolsAndPluginsScreen(
             ToolsSectionTab.PLUGIN_MANAGER -> {
                 // ACTIVE PLUGIN CHAIN
                 HardwarePanel(borderColor = MagentaFx.copy(alpha = 0.7f)) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = "PLUGIN MANAGER CHAIN (${toolsState.pluginChain.size})",
                             style = MaterialTheme.typography.titleSmall,
-                            color = MagentaFx
+                            color = MagentaFx,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Button(
                             onClick = onBouncePluginChain,
@@ -839,7 +841,12 @@ fun ToolsAndPluginsScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldSignal),
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("bounce_plugins_button")
                         ) {
-                            Text("BOUNCE TO DECK", color = ObsidianChassis)
+                            Text(
+                                text = "BOUNCE TO DECK",
+                                color = ObsidianChassis,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
