@@ -246,12 +246,13 @@ object Mp3Jump3rDecoder {
 
         fun add(v: Float) {
             if (size >= data.size) {
-                data = data.copyOf(data.size * 2)
+                val grow = max(1024, data.size ushr 1)
+                data = data.copyOf(data.size + grow)
             }
             data[size++] = v
         }
 
-        fun toFloatArray(): FloatArray = data.copyOf(size)
+        fun toFloatArray(): FloatArray = if (size == data.size) data else data.copyOf(size)
     }
 }
 

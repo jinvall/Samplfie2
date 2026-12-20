@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,12 +76,27 @@ fun StompboxMiniProcessor(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = GunmetalDeck,
+        color = Color.Transparent,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(2.dp, activeAccent)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF282D38), Color(0xFF171A22), Color(0xFF12151B))
+                    )
+                )
+                .drawBehind {
+                    drawBrushedMetalGrain(alpha = 0.04f, lineSpacingPx = 3f)
+                    val sr = 4.dp.toPx()
+                    val ins = 10.dp.toPx()
+                    drawChassisScrew(Offset(ins, ins), sr)
+                    drawChassisScrew(Offset(size.width - ins, ins), sr)
+                    drawChassisScrew(Offset(ins, size.height - ins), sr)
+                    drawChassisScrew(Offset(size.width - ins, size.height - ins), sr)
+                }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Stompbox Chassis Header

@@ -48,11 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.studio.SyncedPlayheadState
 import com.example.studio.TimelineState
 import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwarePanel
 import com.example.ui.components.HardwareParameterSlider
+import com.example.ui.components.PhotorealStudioBanner
 import com.example.ui.components.StudioActionStrip
 import com.example.ui.components.StudioCompactIconButton
 import com.example.ui.components.StudioSectionHeader
@@ -116,8 +118,14 @@ fun TracksSpokeScreen(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        PhotorealStudioBanner(
+            imageResId = R.drawable.img_console_bay,
+            title = "MULTI-TRACK CONSOLE BAY",
+            subtitle = "Synced Timeline Arrangement · Beat Grid · Channel Strips",
+            accentColor = MagentaFx
+        )
         // 1. Master Sync Playhead Controller
-        HardwarePanel(borderColor = MagentaFx.copy(alpha = 0.45f)) {
+        HardwarePanel(borderColor = MagentaFx.copy(alpha = 0.45f), showRackScrews = true) {
             StudioSectionHeader(
                 title = "SYNCED TIMELINE",
                 subtitle = "BAR ${syncedPlayhead.bar}:${syncedPlayhead.beat} • ${"%.2f".format(effectivePlayhead)}s / ${"%.1f".format(totalSec)}s @ ${syncedPlayhead.bpm.toInt()} BPM",

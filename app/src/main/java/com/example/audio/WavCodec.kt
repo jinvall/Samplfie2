@@ -58,9 +58,106 @@ object WavCodec {
         dither: Boolean = false
     ): File {
         file.parentFile?.mkdirs()
-        file.writeBytes(encodeToBytes(buffer, targetFormat, dither))
+        val bytesPerSample = targetFormat.bitsPerSample / 8
+        val byteRate = buffer.sampleRate * buffer.channels * bytesPerSample
+        val blockAlign = buffer.channels * bytesPerSample
+        val dataSizeLong = buffer.samples.size.toLong() * bytesPerSample.toLong()
+        require(dataSizeLong in 0L..0x7FFF_FF00L) { "WAV payload exceeds RIFF size limit" }
+        val dataSize = dataSizeLong.toInt()
+        val riffChunkSize = 36 + dataSize
+
+        file.outputStream().buffered(65536).use { out ->
+            out.write("RIFF".toByteArray(Charsets.US_ASCII))
+            out.write(intToLittleEndian(riffChunkSize))
+            out.write("WAVE".toByteArray(Charsets.US_ASCII))
+            out.write("fmt ".toByteArray(Charsets.US_ASCII))
+            out.write(intToLittleEndian(16))
+            out.write(shortToLittleEndian(targetFormat.wavFormatCode))
+            out.write(shortToLittleEndian(buffer.channels))
+            out.write(intToLittleEndian(buffer.sampleRate))
+            out.write(intToLittleEndian(byteRate))
+            out.write(shortToLittleEndian(blockAlign))
+            out.write(shortToLittleEndian(targetFormat.bitsPerSample))
+            out.write("data".toByteArray(Charsets.US_ASCII))
+            out.write(intToLittleEndian(dataSize))
+
+            val chunkFrames = 8192
+            val samples = buffer.samples
+            var idx = 0
+            val total = samples.size
+            while (idx < total) {
+                val count = minOf(chunkFrames, total - idx)
+                val rawSlice = samples.copyOfRange(idx, idx + count)
+                val slice = if (dither) {
+                    AudioSampleFormat.quantizeSamples(rawSlice, targetFormat, dither = true)
+                } else {
+                    rawSlice
+                }
+                out.write(encodeSamples(slice, targetFormat))
+                idx += count
+            }
+        }
         return file
     }
+
+    /**
+     * Reads WAV duration from chunk headers only without loading PCM sample bytes into memory.
+     */
+    fun readDurationSeconds(file: File): Float? = runCatching {
+        if (!file.exists() || file.length() < 44L) return null
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(12)
+            raf.readFully(header)
+            if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                String(header, 8, 4, Charsets.US_ASCII) != "WAVE"
+            ) {
+                return null
+            }
+            var byteRate = 0
+            var channels = 1
+            var sampleRate = 44100
+            var bitsPerSample = 16
+            var dataSize = -1L
+            val chunkHead = ByteArray(8)
+            val fileLen = raf.length()
+            while (raf.filePointer + 8L <= fileLen) {
+                raf.readFully(chunkHead)
+                val chunkId = String(chunkHead, 0, 4, Charsets.US_ASCII)
+                val chunkSize = ByteBuffer.wrap(chunkHead, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                val chunkStart = raf.filePointer
+                when (chunkId) {
+                    "fmt " -> {
+                        if (chunkSize >= 16L && chunkStart + 16L <= fileLen) {
+                            val fmt = ByteArray(16)
+                            raf.readFully(fmt)
+                            val fb = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
+                            fb.short // audioFormat
+                            channels = (fb.short.toInt() and 0xFFFF).coerceAtLeast(1)
+                            sampleRate = fb.int.coerceAtLeast(8000)
+                            byteRate = fb.int
+                            fb.short // blockAlign
+                            bitsPerSample = (fb.short.toInt() and 0xFFFF).coerceAtLeast(8)
+                        }
+                    }
+                    "data" -> {
+                        dataSize = chunkSize.coerceAtMost(fileLen - chunkStart)
+                        break
+                    }
+                }
+                val pad = chunkSize % 2L
+                val nextPos = (chunkStart + chunkSize + pad).coerceAtMost(fileLen)
+                if (nextPos <= chunkStart) break
+                raf.seek(nextPos)
+            }
+            if (dataSize <= 0L) return null
+            val effectiveByteRate = if (byteRate > 0) {
+                byteRate.toDouble()
+            } else {
+                sampleRate.toDouble() * channels * (bitsPerSample / 8).coerceAtLeast(1)
+            }
+            if (effectiveByteRate <= 0.0) null else (dataSize.toDouble() / effectiveByteRate).toFloat()
+        }
+    }.getOrNull()
 
     fun readWav(file: File): AudioBuffer {
         return file.inputStream().use { readWav(it, file.nameWithoutExtension) }

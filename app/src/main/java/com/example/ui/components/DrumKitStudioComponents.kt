@@ -675,14 +675,14 @@ private fun DrumKitInteractiveStageCanvas(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(258.dp)
+            .height(276.dp)
     ) {
         Surface(
-            color = ObsidianChassis,
-            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF101218),
+            shape = RoundedCornerShape(14.dp),
             border = BorderStroke(
-                width = if (kitState.arrangeMode) 2.dp else 1.dp,
-                color = if (kitState.arrangeMode) EmeraldSignal else HairlineDivider
+                width = if (kitState.arrangeMode) 2.dp else 1.5.dp,
+                color = if (kitState.arrangeMode) EmeraldSignal else Color(0xFF3E4452)
             ),
             modifier = Modifier
                 .fillMaxSize()
@@ -697,7 +697,6 @@ private fun DrumKitInteractiveStageCanvas(
                             val w = size.width.toFloat().coerceAtLeast(1f)
                             val h = size.height.toFloat().coerceAtLeast(1f)
                             val nx = offset.x / w
-                            val ny = offset.y / h
 
                             // Check mounted add-on badge centers first if in play mode
                             if (!st.arrangeMode) {
@@ -794,29 +793,85 @@ private fun DrawScope.drawDrumStage(
     val w = size.width
     val h = size.height
     val unit = min(w, h)
+    val isAcousticStage = state.kitStyle == DrumKitStyle.ACOUSTIC
 
-    // Circular drum rug markings
-    val rugCenter = Offset(w * 0.5f, h * 0.55f)
+    // 1. Studio wood floor surround + warm overhead stage spotlight
+    drawRect(
+        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+            colors = if (isAcousticStage) {
+                listOf(Color(0xFF33271D), Color(0xFF1E1712), Color(0xFF0E0C0B))
+            } else {
+                listOf(Color(0xFF182231), Color(0xFF10151E), Color(0xFF090B10))
+            },
+            center = Offset(w * 0.5f, h * 0.48f),
+            radius = w * 0.65f
+        )
+    )
+
+    // Subtle hardwood plank lines
+    var plankY = 14f
+    while (plankY < h) {
+        drawLine(
+            color = Color.Black.copy(alpha = 0.2f),
+            start = Offset(0f, plankY),
+            end = Offset(w, plankY),
+            strokeWidth = 1f
+        )
+        plankY += 22f
+    }
+
+    // 2. Woven circular studio drum rug with stitched border
+    val rugCenter = Offset(w * 0.5f, h * 0.54f)
+    val rugR = unit * 0.46f
     drawCircle(
-        color = HairlineDivider.copy(alpha = 0.28f),
-        radius = unit * 0.44f,
-        center = rugCenter,
-        style = Stroke(width = 1.5f)
+        color = Color.Black.copy(alpha = 0.55f),
+        radius = rugR + 4f,
+        center = Offset(rugCenter.x, rugCenter.y + 4f)
     )
     drawCircle(
-        color = HairlineDivider.copy(alpha = 0.16f),
-        radius = unit * 0.28f,
+        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+            colors = if (isAcousticStage) {
+                listOf(Color(0xFF3A2D28), Color(0xFF261E1B), Color(0xFF1A1412))
+            } else {
+                listOf(Color(0xFF232833), Color(0xFF181C24), Color(0xFF12151B))
+            },
+            center = rugCenter,
+            radius = rugR
+        ),
+        radius = rugR,
+        center = rugCenter
+    )
+    // Woven rug rings & stitching
+    drawCircle(
+        color = if (isAcousticStage) Color(0xFF8C5A34).copy(alpha = 0.35f) else NeonCyan.copy(alpha = 0.2f),
+        radius = rugR * 0.96f,
+        center = rugCenter,
+        style = Stroke(width = 2.2f)
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.06f),
+        radius = rugR * 0.62f,
         center = rugCenter,
         style = Stroke(width = 1f)
     )
-    drawLine(
-        color = HairlineDivider.copy(alpha = 0.2f),
-        start = Offset(w * 0.08f, h * 0.55f),
-        end = Offset(w * 0.92f, h * 0.55f),
-        strokeWidth = 1f
-    )
 
-    // Draw main kit pieces
+    // 3. Draw realistic hardware stands connecting to pieces (subtle dark chrome tripod lines)
+    state.mainPieces.forEach { piece ->
+        if (piece.category == DrumPieceCategory.CRASH || piece.category == DrumPieceCategory.RIDE ||
+            piece.category == DrumPieceCategory.HIHAT || piece.category == DrumPieceCategory.FX_CYMBAL
+        ) {
+            val cx = piece.xNorm * w
+            val cy = piece.yNorm * h
+            drawLine(
+                color = Color(0xFF565E6E).copy(alpha = 0.45f),
+                start = Offset(cx, cy),
+                end = Offset(cx + (cx - w * 0.5f) * 0.08f, cy + unit * 0.14f),
+                strokeWidth = 3f
+            )
+        }
+    }
+
+    // 4. Draw main kit pieces with photorealistic materials
     state.mainPieces.forEach { piece ->
         val cx = piece.xNorm * w
         val cy = piece.yNorm * h
@@ -824,135 +879,297 @@ private fun DrawScope.drawDrumStage(
         val isSelected = piece.slotId == state.selectedSlotId
         val isHit = piece.slotId == state.lastHitSlotId
         val isAcoustic = piece.style == DrumKitStyle.ACOUSTIC
+        val isCymbal = piece.category == DrumPieceCategory.CRASH ||
+            piece.category == DrumPieceCategory.RIDE ||
+            piece.category == DrumPieceCategory.HIHAT ||
+            piece.category == DrumPieceCategory.FX_CYMBAL
 
         val baseRadius = when (piece.category) {
-            DrumPieceCategory.KICK, DrumPieceCategory.DOUBLE_PEDAL -> unit * 0.125f
-            DrumPieceCategory.RIDE, DrumPieceCategory.CRASH -> unit * 0.115f
-            DrumPieceCategory.SNARE, DrumPieceCategory.FLOOR_TOM -> unit * 0.105f
-            DrumPieceCategory.HIHAT -> unit * 0.092f
-            DrumPieceCategory.RACK_TOM, DrumPieceCategory.FX_CYMBAL -> unit * 0.088f
+            DrumPieceCategory.KICK, DrumPieceCategory.DOUBLE_PEDAL -> unit * 0.132f
+            DrumPieceCategory.RIDE, DrumPieceCategory.CRASH -> unit * 0.122f
+            DrumPieceCategory.SNARE, DrumPieceCategory.FLOOR_TOM -> unit * 0.112f
+            DrumPieceCategory.HIHAT -> unit * 0.098f
+            DrumPieceCategory.RACK_TOM, DrumPieceCategory.FX_CYMBAL -> unit * 0.092f
         }
 
-        val shellColor = when {
-            isAcoustic && (piece.category == DrumPieceCategory.CRASH || piece.category == DrumPieceCategory.RIDE ||
-                piece.category == DrumPieceCategory.HIHAT || piece.category == DrumPieceCategory.FX_CYMBAL) -> Color(0xFFD4A43A)
-            isAcoustic -> Color(0xFF9C542A)
-            else -> Color(0xFF1A2232)
-        }
-        val headColor = when {
-            piece.isMuted -> TextMuted.copy(alpha = 0.25f)
-            isAcoustic && (piece.category == DrumPieceCategory.CRASH || piece.category == DrumPieceCategory.RIDE ||
-                piece.category == DrumPieceCategory.HIHAT || piece.category == DrumPieceCategory.FX_CYMBAL) -> Color(0xFFE8BE5A).copy(alpha = 0.35f)
-            isAcoustic -> Color(0xFFEDE4D3).copy(alpha = 0.22f)
-            else -> NeonCyan.copy(alpha = 0.14f)
-        }
-        val rimColor = when {
-            isHit -> EmeraldSignal
-            isSelected -> if (state.arrangeMode) EmeraldSignal else Color.White
-            isAcoustic -> AmberHot
-            else -> NeonCyan
-        }
+        // Cast drop shadow onto drum rug
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.6f),
+            radius = baseRadius * 1.06f,
+            center = Offset(cx + 2.5f, cy + 5f)
+        )
 
-        if (piece.category == DrumPieceCategory.DOUBLE_PEDAL) {
-            // Bass shell center + Left & Right twin beaters & pedals
-            drawCircle(color = shellColor.copy(alpha = 0.45f), radius = baseRadius, center = center)
-            drawCircle(color = rimColor, radius = baseRadius, center = center, style = Stroke(width = if (isSelected) 3f else 2f))
-
-            val pedalY = cy + baseRadius * 0.36f
-            val pedalW = baseRadius * 0.62f
-            val pedalH = baseRadius * 0.96f
-            val leftX = cx - baseRadius * 0.78f
+        if (isCymbal) {
+            // Photorealistic lathed brass cymbal (or dark electric rubber pad)
+            if (isAcoustic) {
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.sweepGradient(
+                        colors = listOf(
+                            Color(0xFFB5862A),
+                            Color(0xFFF6D97A),
+                            Color(0xFF94681C),
+                            Color(0xFFFFEA9E),
+                            Color(0xFFAA7C24),
+                            Color(0xFFF2CF6A),
+                            Color(0xFFB5862A)
+                        ),
+                        center = center
+                    ),
+                    radius = baseRadius,
+                    center = center
+                )
+                // Concentric lathe grooves
+                for (rFrac in listOf(0.84f, 0.70f, 0.56f)) {
+                    drawCircle(
+                        color = Color(0xFF5A3C0D).copy(alpha = 0.25f),
+                        radius = baseRadius * rFrac,
+                        center = center,
+                        style = Stroke(width = 0.9f)
+                    )
+                }
+                // Raised bell dome
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFF3C4), Color(0xFFD8A842), Color(0xFF7D5817)),
+                        center = Offset(cx - baseRadius * 0.08f, cy - baseRadius * 0.08f),
+                        radius = baseRadius * 0.34f
+                    ),
+                    radius = baseRadius * 0.28f,
+                    center = center
+                )
+                // Felt washer + chrome wingnut
+                drawCircle(Color(0xFF1F1E1C), radius = baseRadius * 0.12f, center = center)
+                drawCircle(Color(0xFFD0D6E0), radius = baseRadius * 0.06f, center = center)
+            } else {
+                // Rubberized electronic V-drum cymbal pad
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.sweepGradient(
+                        colors = listOf(
+                            Color(0xFF232730),
+                            Color(0xFF3E4554),
+                            Color(0xFF1C2028),
+                            Color(0xFF475061),
+                            Color(0xFF232730)
+                        ),
+                        center = center
+                    ),
+                    radius = baseRadius,
+                    center = center
+                )
+                drawCircle(
+                    color = NeonCyan.copy(alpha = if (isHit) 0.9f else 0.35f),
+                    radius = baseRadius * 0.88f,
+                    center = center,
+                    style = Stroke(width = 1.6f)
+                )
+                drawCircle(Color(0xFF14171D), radius = baseRadius * 0.24f, center = center)
+                drawCircle(Color(0xFFB5BCC9), radius = baseRadius * 0.06f, center = center)
+            }
+        } else if (piece.category == DrumPieceCategory.DOUBLE_PEDAL) {
+            // Bass drum shell + maple hoop + realistic twin chrome footboards
+            drawCircle(
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    colors = if (isAcoustic) {
+                        listOf(Color(0xFF8C4A22), Color(0xFF4D2611), Color(0xFF241107))
+                    } else {
+                        listOf(Color(0xFF2C3444), Color(0xFF181C26), Color(0xFF0E1016))
+                    },
+                    center = Offset(cx - baseRadius * 0.2f, cy - baseRadius * 0.2f),
+                    radius = baseRadius * 1.15f
+                ),
+                radius = baseRadius,
+                center = center
+            )
+            drawCircle(
+                color = if (isAcoustic) Color(0xFFD5A96A) else Color(0xFF63708A),
+                radius = baseRadius * 0.94f,
+                center = center,
+                style = Stroke(width = 3.2f)
+            )
+            val pedalY = cy + baseRadius * 0.26f
+            val pedalW = baseRadius * 0.56f
+            val pedalH = baseRadius * 0.98f
+            val leftX = cx - baseRadius * 0.72f
             val rightX = cx + baseRadius * 0.16f
 
-            drawRoundRect(
-                color = if (isHit && state.lastHitBeater == BeaterSide.LEFT) EmeraldSignal else rimColor.copy(alpha = 0.7f),
-                topLeft = Offset(leftX, pedalY - pedalH * 0.35f),
-                size = Size(pedalW, pedalH),
-                cornerRadius = CornerRadius(6f, 6f),
-                style = Stroke(width = 2.5f)
-            )
-            drawRoundRect(
-                color = if (isHit && state.lastHitBeater == BeaterSide.RIGHT) VioletMod else rimColor.copy(alpha = 0.7f),
-                topLeft = Offset(rightX, pedalY - pedalH * 0.35f),
-                size = Size(pedalW, pedalH),
-                cornerRadius = CornerRadius(6f, 6f),
-                style = Stroke(width = 2.5f)
-            )
-            drawText(
-                textMeasurer = textMeasurer,
-                text = "L",
-                topLeft = Offset(leftX + pedalW * 0.28f, pedalY - 4f),
-                style = TextStyle(color = EmeraldSignal, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            )
-            drawText(
-                textMeasurer = textMeasurer,
-                text = "R",
-                topLeft = Offset(rightX + pedalW * 0.28f, pedalY - 4f),
-                style = TextStyle(color = VioletMod, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            )
+            listOf(
+                Triple(leftX, BeaterSide.LEFT, EmeraldSignal),
+                Triple(rightX, BeaterSide.RIGHT, VioletMod)
+            ).forEach { (px, side, glow) ->
+                val hitThis = isHit && state.lastHitBeater == side
+                drawRoundRect(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            if (hitThis) glow else Color(0xFF8B93A3),
+                            if (hitThis) glow.copy(alpha = 0.5f) else Color(0xFF393E4A)
+                        ),
+                        startY = pedalY - pedalH * 0.35f,
+                        endY = pedalY + pedalH * 0.65f
+                    ),
+                    topLeft = Offset(px, pedalY - pedalH * 0.35f),
+                    size = Size(pedalW, pedalH),
+                    cornerRadius = CornerRadius(7f, 7f)
+                )
+                drawRoundRect(
+                    color = if (hitThis) Color.White else Color(0xFF1B1E26),
+                    topLeft = Offset(px + 2f, pedalY - pedalH * 0.28f),
+                    size = Size(pedalW - 4f, pedalH * 0.85f),
+                    cornerRadius = CornerRadius(5f, 5f),
+                    style = Stroke(width = 1.2f)
+                )
+                // White felt beater head
+                drawCircle(
+                    color = if (hitThis) Color.White else Color(0xFFEBE4D6),
+                    radius = 5.5f,
+                    center = Offset(px + pedalW / 2f, pedalY - pedalH * 0.42f)
+                )
+                drawText(
+                    textMeasurer = textMeasurer,
+                    text = if (side == BeaterSide.LEFT) "L" else "R",
+                    topLeft = Offset(px + pedalW * 0.32f, pedalY + pedalH * 0.05f),
+                    style = TextStyle(color = Color(0xFF101318), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                )
+            }
         } else {
-            drawCircle(color = headColor, radius = baseRadius, center = center)
-            drawCircle(color = shellColor.copy(alpha = 0.55f), radius = baseRadius * 0.88f, center = center, style = Stroke(width = 3f))
-            drawCircle(color = rimColor, radius = baseRadius, center = center, style = Stroke(width = if (isSelected) 3.5f else 2f))
+            // Photorealistic snare / tom / kick drum shell + chrome hoop + tension lugs + coated/mesh head
+            val rimChrome = androidx.compose.ui.graphics.Brush.sweepGradient(
+                colors = listOf(Color(0xFFD5DCE6), Color(0xFF565E6B), Color(0xFFF0F4F8), Color(0xFF444B57), Color(0xFFD5DCE6)),
+                center = center
+            )
+            // Outer chrome counter-hoop
+            drawCircle(brush = rimChrome, radius = baseRadius, center = center)
+            // Inner drumhead
+            val headR = baseRadius * 0.86f
+            drawCircle(
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    colors = when {
+                        piece.isMuted -> listOf(Color(0xFF4A4E57), Color(0xFF2B2E35))
+                        isAcoustic -> listOf(Color(0xFFFAF5EA), Color(0xFFE6DAC3), Color(0xFFCBBBA0))
+                        else -> listOf(Color(0xFF2F3747), Color(0xFF1B202A), Color(0xFF12151C))
+                    },
+                    center = Offset(cx - headR * 0.22f, cy - headR * 0.22f),
+                    radius = headR * 1.25f
+                ),
+                radius = headR,
+                center = center
+            )
+            // Tension lugs around the chrome hoop (8 lugs)
+            val lugCount = if (piece.category == DrumPieceCategory.SNARE || piece.category == DrumPieceCategory.FLOOR_TOM) 8 else 6
+            for (i in 0 until lugCount) {
+                val ang = i * (2.0 * kotlin.math.PI / lugCount)
+                val lx = cx + (baseRadius * 0.94f * kotlin.math.cos(ang)).toFloat()
+                val ly = cy + (baseRadius * 0.94f * kotlin.math.sin(ang)).toFloat()
+                drawCircle(color = Color(0xFF1D2026), radius = 3.2f, center = Offset(lx, ly))
+                drawCircle(color = Color(0xFFE6ECF5), radius = 1.9f, center = Offset(lx - 0.4f, ly - 0.4f))
+            }
+            // Electric trigger ring or acoustic snare logo dot
+            if (!isAcoustic) {
+                drawCircle(
+                    color = NeonCyan.copy(alpha = if (isHit) 0.95f else 0.45f),
+                    radius = headR * 0.82f,
+                    center = center,
+                    style = Stroke(width = 1.8f)
+                )
+            }
         }
 
+        // Hit shockwave glow or selection ring
+        if (isHit) {
+            drawCircle(
+                color = EmeraldSignal.copy(alpha = 0.55f),
+                radius = baseRadius * 1.12f,
+                center = center,
+                style = Stroke(width = 4f)
+            )
+        } else if (isSelected) {
+            drawCircle(
+                color = if (state.arrangeMode) EmeraldSignal else Color.White.copy(alpha = 0.9f),
+                radius = baseRadius * 1.07f,
+                center = center,
+                style = Stroke(width = 2.6f)
+            )
+        }
+
+        // Crisp high-contrast label pill on drumhead
         val labelLayout = textMeasurer.measure(
             piece.customLabel,
-            TextStyle(color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            TextStyle(
+                color = if (isAcoustic && !isCymbal && piece.category != DrumPieceCategory.DOUBLE_PEDAL) {
+                    Color(0xFF23180E)
+                } else {
+                    Color.White
+                },
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
         )
-        drawText(
-            textLayoutResult = labelLayout,
-            topLeft = Offset(cx - labelLayout.size.width / 2f, cy - labelLayout.size.height / 2f - 4f)
-        )
+        val lblOffset = if (piece.category == DrumPieceCategory.DOUBLE_PEDAL) {
+            Offset(cx - labelLayout.size.width / 2f, cy - baseRadius * 0.62f)
+        } else {
+            Offset(cx - labelLayout.size.width / 2f, cy - labelLayout.size.height / 2f)
+        }
+        drawText(textLayoutResult = labelLayout, topLeft = lblOffset)
     }
 
-    // Draw mounted add-ons attached onto host pieces (e.g. Cowbell on Snare, Tambourine on Hi-Hat, Maraca on Double-Pedal Beater)
+    // 5. Mounted glossy add-on percussion pieces
     state.mountedAddons.forEach { addon ->
         val host = state.mainPieces.firstOrNull { it.slotId == addon.targetSlotId } ?: return@forEach
         val badgeCenter = computeAddonOffset(host, addon, w, h)
-        val badgeRadius = unit * 0.056f
+        val badgeRadius = unit * 0.058f
         val isAddonHit = addon.instanceId == state.lastHitAddonId
         val badgeColor = when (addon.addonType) {
-            DrumAddonType.COWBELL -> AmberHot
-            DrumAddonType.TAMBOURINE -> NeonCyan
+            DrumAddonType.COWBELL -> Color(0xFF2B2F38)
+            DrumAddonType.TAMBOURINE -> Color(0xFFD0D6E0)
             DrumAddonType.MARACA -> EmeraldSignal
             DrumAddonType.JAM_BLOCK -> MagentaFx
-            DrumAddonType.CHIME_SPLASHER -> VioletMod
+            DrumAddonType.CHIME_SPLASHER -> AmberHot
         }
 
-        // Connector mount bracket line
+        // Chrome mounting rod
         drawLine(
-            color = badgeColor.copy(alpha = 0.7f),
+            color = Color(0xFFB8C0CE),
             start = Offset(host.xNorm * w, host.yNorm * h),
             end = badgeCenter,
-            strokeWidth = 2f
+            strokeWidth = 3f
         )
         if (addon.addonType == DrumAddonType.COWBELL) {
             val bellPath = Path().apply {
-                moveTo(badgeCenter.x - badgeRadius * 0.55f, badgeCenter.y - badgeRadius * 0.65f)
-                lineTo(badgeCenter.x + badgeRadius * 0.55f, badgeCenter.y - badgeRadius * 0.65f)
-                lineTo(badgeCenter.x + badgeRadius * 0.8f, badgeCenter.y + badgeRadius * 0.65f)
-                lineTo(badgeCenter.x - badgeRadius * 0.8f, badgeCenter.y + badgeRadius * 0.65f)
+                moveTo(badgeCenter.x - badgeRadius * 0.55f, badgeCenter.y - badgeRadius * 0.68f)
+                lineTo(badgeCenter.x + badgeRadius * 0.55f, badgeCenter.y - badgeRadius * 0.68f)
+                lineTo(badgeCenter.x + badgeRadius * 0.85f, badgeCenter.y + badgeRadius * 0.68f)
+                lineTo(badgeCenter.x - badgeRadius * 0.85f, badgeCenter.y + badgeRadius * 0.68f)
                 close()
             }
-            drawPath(bellPath, color = if (isAddonHit) Color.White else badgeColor)
+            drawPath(
+                bellPath,
+                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = if (isAddonHit) listOf(Color.White, AmberHot) else listOf(Color(0xFF5D6472), Color(0xFF1D2026)),
+                    start = Offset(badgeCenter.x - badgeRadius, badgeCenter.y - badgeRadius),
+                    end = Offset(badgeCenter.x + badgeRadius, badgeCenter.y + badgeRadius)
+                )
+            )
+            drawPath(bellPath, color = AmberHot, style = Stroke(width = 1.4f))
         } else {
             drawCircle(
-                color = if (isAddonHit) Color.White else badgeColor.copy(alpha = 0.9f),
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    colors = if (isAddonHit) listOf(Color.White, EmeraldSignal) else listOf(badgeColor, Color(0xFF20242C)),
+                    center = Offset(badgeCenter.x - badgeRadius * 0.25f, badgeCenter.y - badgeRadius * 0.25f),
+                    radius = badgeRadius * 1.3f
+                ),
                 radius = badgeRadius,
                 center = badgeCenter
             )
             drawCircle(
-                color = ObsidianChassis,
-                radius = badgeRadius * 0.65f,
+                color = Color.White.copy(alpha = 0.45f),
+                radius = badgeRadius,
                 center = badgeCenter,
-                style = Stroke(width = 1.5f)
+                style = Stroke(width = 1.2f)
             )
         }
         val tag = addon.addonType.shortTag.take(4)
         val tagLayout = textMeasurer.measure(
             tag,
-            TextStyle(color = ObsidianChassis, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+            TextStyle(color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold)
         )
         drawText(
             textLayoutResult = tagLayout,
@@ -965,6 +1182,6 @@ private fun DrawScope.drawDrumStage(
             "ARRANGE MODE: DRAG ANY PIECE",
             TextStyle(color = EmeraldSignal, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         )
-        drawText(hintLayout, topLeft = Offset(10f, 8f))
+        drawText(hintLayout, topLeft = Offset(12f, 10f))
     }
 }

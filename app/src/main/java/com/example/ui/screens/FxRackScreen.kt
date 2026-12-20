@@ -30,11 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.audio.PlaybackState
 import com.example.dsp.FxPreset
 import com.example.dsp.FxRackState
 import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwarePanel
+import com.example.ui.components.PhotorealStudioBanner
 import com.example.ui.theme.AmberHot
 import com.example.ui.theme.EmeraldSignal
 import com.example.ui.theme.MagentaFx
@@ -86,8 +88,20 @@ fun FxRackScreen(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Photorealistic Outboard DSP Rack Header
+        PhotorealStudioBanner(
+            imageResId = R.drawable.img_rack_hardware,
+            title = "OUTBOARD DSP & FILTER RACK",
+            subtitle = "19\" ANALOG BAY • 13 FX + 3 FILTERS",
+            accentColor = VioletMod,
+            height = 72.dp
+        )
+
         // Master FX Header & Presets Bar
-        HardwarePanel(borderColor = if (fxRack.masterBypass) AmberHot else NeonCyan.copy(alpha = 0.55f)) {
+        HardwarePanel(
+            borderColor = if (fxRack.masterBypass) AmberHot else NeonCyan.copy(alpha = 0.55f),
+            showRackScrews = true
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

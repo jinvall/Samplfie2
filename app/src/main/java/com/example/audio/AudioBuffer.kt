@@ -223,6 +223,42 @@ data class AudioBuffer(
         return copy(samples = sliced)
     }
 
+    fun monoSampleAt(frame: Int): Float {
+        if (channels <= 0 || samples.isEmpty()) return 0f
+        val safeFrame = frame.coerceIn(0, max(0, frameCount - 1))
+        if (channels == 1) return samples[safeFrame]
+        var sum = 0f
+        val base = safeFrame * channels
+        for (c in 0 until channels) {
+            val idx = base + c
+            if (idx < samples.size) sum += samples[idx]
+        }
+        return sum / channels
+    }
+
+    fun readMonoWindow(startFrame: Int, count: Int): FloatArray {
+        val total = frameCount
+        if (total <= 0 || count <= 0 || channels <= 0) return FloatArray(0)
+        val safeStart = startFrame.coerceIn(0, max(0, total - 1))
+        val available = (total - safeStart).coerceAtMost(count)
+        if (available <= 0) return FloatArray(0)
+        val out = FloatArray(available)
+        if (channels == 1) {
+            System.arraycopy(samples, safeStart, out, 0, available)
+        } else {
+            val invCh = 1f / channels
+            for (f in 0 until available) {
+                var sum = 0f
+                val base = (safeStart + f) * channels
+                for (c in 0 until channels) {
+                    sum += samples[base + c]
+                }
+                out[f] = sum * invCh
+            }
+        }
+        return out
+    }
+
     fun toMonoSamples(): FloatArray {
         if (channels <= 1) return samples.copyOf()
         val frames = frameCount

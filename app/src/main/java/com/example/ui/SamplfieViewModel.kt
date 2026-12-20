@@ -603,6 +603,12 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
                 withContext(Dispatchers.Main) {
                     loadNewRawBuffer(buf, "LOADED ${item.name}.wav")
                 }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main) {
+                    _editorState.value = _editorState.value.copy(
+                        statusBanner = "LOAD FAILED: ${err.message ?: "Unable to read take"}"
+                    )
+                }
             }
         }
     }
@@ -633,10 +639,9 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
                 ?.take(10)
                 ?: emptyList()
             val items = files.mapNotNull { file ->
-                runCatching {
-                    val buf = WavCodec.readWav(file)
-                    SavedTakeItem(file.nameWithoutExtension, file, buf.durationSeconds)
-                }.getOrNull()
+                WavCodec.readDurationSeconds(file)?.let { dur ->
+                    SavedTakeItem(file.nameWithoutExtension, file, dur)
+                }
             }
             withContext(Dispatchers.Main) {
                 _editorState.value = _editorState.value.copy(savedTakes = items)
@@ -964,34 +969,56 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
         val pluginDefs = _toolsState.value.installedPlugins.associateBy { it.id }
         _editorState.value = _editorState.value.copy(isProcessingFx = true)
         fxRenderJob = viewModelScope.launch(Dispatchers.Default) {
-            val processed = DspChainEngine.process(
-                source = dry,
-                rack = rack,
-                stompbox = stomp,
-                bpm = bpm,
-                pluginChain = pluginChain,
-                pluginDefs = pluginDefs
-            )
-            val dryPeaks = AudioAnalyzer.computeWaveformPeaks(dry, 140)
-            val procPeaks = AudioAnalyzer.computeWaveformPeaks(processed, 140)
-            val spectrum = AudioAnalyzer.computeSpectrumBands(processed, processed.frameCount / 2, 512, 32)
-            val spectrogram = SpectrogramAnalyzer.compute(processed, maxFrames = 128, freqBins = 72)
-            withContext(Dispatchers.Main) {
-                _editorState.value = _editorState.value.copy(
-                    processedBuffer = processed,
-                    dryPeaks = dryPeaks,
-                    processedPeaks = procPeaks,
-                    staticSpectrum = spectrum,
-                    spectrogram = spectrogram,
-                    isProcessingFx = false
+            try {
+                val processed = DspChainEngine.process(
+                    source = dry,
+                    rack = rack,
+                    stompbox = stomp,
+                    bpm = bpm,
+                    pluginChain = pluginChain,
+                    pluginDefs = pluginDefs
                 )
-                playbackEngine.updateBufferHot(
-                    processed,
-                    _rigConfig.value.bufferSize,
-                    preserveLoopPlayback = preserveLoopPlayback
-                )
-                if (_tunerState.value.source == TunerInputSource.DECK_BUFFER) {
-                    analyzeActiveBufferWindowForTuner()
+                val dryPeaks = AudioAnalyzer.computeWaveformPeaks(dry, 140)
+                val procPeaks = if (processed === dry) dryPeaks else AudioAnalyzer.computeWaveformPeaks(processed, 140)
+                val spectrum = AudioAnalyzer.computeSpectrumBands(processed, processed.frameCount / 2, 512, 32)
+                val spectrogram = SpectrogramAnalyzer.compute(processed, maxFrames = 128, freqBins = 72)
+                withContext(Dispatchers.Main) {
+                    _editorState.value = _editorState.value.copy(
+                        processedBuffer = processed,
+                        dryPeaks = dryPeaks,
+                        processedPeaks = procPeaks,
+                        staticSpectrum = spectrum,
+                        spectrogram = spectrogram,
+                        isProcessingFx = false
+                    )
+                    playbackEngine.updateBufferHot(
+                        processed,
+                        _rigConfig.value.bufferSize,
+                        preserveLoopPlayback = preserveLoopPlayback
+                    )
+                    if (_tunerState.value.source == TunerInputSource.DECK_BUFFER) {
+                        analyzeActiveBufferWindowForTuner()
+                    }
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                val msg = if (t is OutOfMemoryError) {
+                    "OUT OF MEMORY — TRY A SHORTER CLIP"
+                } else {
+                    "DSP ERROR: ${t.message ?: t::class.simpleName}"
+                }
+                withContext(Dispatchers.Main) {
+                    _editorState.value = _editorState.value.copy(
+                        processedBuffer = dry,
+                        isProcessingFx = false,
+                        statusBanner = msg
+                    )
+                    playbackEngine.updateBufferHot(
+                        dry,
+                        _rigConfig.value.bufferSize,
+                        preserveLoopPlayback = false
+                    )
                 }
             }
         }
@@ -1843,13 +1870,18 @@ class SamplfieViewModel(application: Application) : AndroidViewModel(application
 
     fun analyzeActiveBufferWindowForTuner() {
         val buf = activeOutputBuffer() ?: return
-        if (buf.frameCount < 512) return
+        val total = buf.frameCount
+        if (total < 512) return
         val ed = _editorState.value
-        val slice = buf.extractSelection(ed.selectionStart, ed.selectionEnd)
-        val mono = slice.toMonoSamples()
-        val windowSize = minOf(4096, mono.size)
-        val start = maxOf(0, (mono.size - windowSize) / 2)
-        val window = mono.copyOfRange(start, start + windowSize)
+        val lo = minOf(ed.selectionStart, ed.selectionEnd).coerceIn(0f, 1f)
+        val hi = maxOf(ed.selectionStart, ed.selectionEnd).coerceIn(0f, 1f)
+        val selStart = (lo * total).toInt().coerceIn(0, (total - 1).coerceAtLeast(0))
+        val selEnd = (hi * total).toInt().coerceIn(selStart + 1, total)
+        val selFrames = selEnd - selStart
+        val windowSize = minOf(4096, selFrames)
+        if (windowSize < 512) return
+        val winStart = selStart + ((selFrames - windowSize) / 2).coerceAtLeast(0)
+        val window = buf.readMonoWindow(winStart, windowSize)
         analyzeSamplesForTuner(window, buf.sampleRate)
     }
 

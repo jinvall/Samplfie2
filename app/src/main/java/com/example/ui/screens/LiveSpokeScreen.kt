@@ -48,11 +48,13 @@ import com.example.network.CollabInstrumentStyle
 import com.example.network.CollabPeerDevice
 import com.example.network.LiveBandRecordingState
 import com.example.network.NetworkLinkState
+import com.example.R
 import com.example.studio.LooperState
 import com.example.ui.components.BandCollaboratorsStrip
 import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwareLedIndicator
 import com.example.ui.components.HardwarePanel
+import com.example.ui.components.PhotorealStudioBanner
 import com.example.ui.components.StompboxMiniProcessor
 import com.example.ui.components.TacHoldPad
 import com.example.ui.components.VuPeakMeterBar
@@ -138,8 +140,14 @@ fun LiveSpokeScreen(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        PhotorealStudioBanner(
+            imageResId = R.drawable.img_studio_rotunda,
+            title = "LIVE PERFORMANCE & RELEASE BAY",
+            subtitle = stompbox.liveMode.subtitle,
+            accentColor = activeAccent
+        )
         // 1. Live Workflow Mode Selector (Stage DJ / Live Rec / Final Collaborative Studio Release)
-        HardwarePanel(borderColor = activeAccent.copy(alpha = 0.7f)) {
+        HardwarePanel(borderColor = activeAccent.copy(alpha = 0.7f), showRackScrews = true) {
             Text("LIVE SPOKE · PERFORMANCE & RELEASE HUB", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
             Text(stompbox.liveMode.subtitle, style = MaterialTheme.typography.labelSmall, color = activeAccent)
             Spacer(modifier = Modifier.height(8.dp))

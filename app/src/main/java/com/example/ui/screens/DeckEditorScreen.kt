@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -50,7 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,7 +76,9 @@ import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwareLedIndicator
 import com.example.ui.components.HardwarePanel
 import com.example.ui.components.HardwareParameterSlider
+import com.example.ui.components.PhotorealAnalogVuMeter
 import com.example.ui.components.StudioActionStrip
+import com.example.ui.components.drawChassisScrew
 import com.example.ui.components.StudioCompactIconButton
 import com.example.ui.components.StudioSectionHeader
 import com.example.ui.components.TacHoldPad
@@ -166,72 +175,137 @@ fun DeckEditorScreen(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Sleek Source Bar + Fixed-height Status Ticker
-        HardwarePanel {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // 1. Photorealistic Capture Console Bay Source Bar (above the fold)
+        val bayAccent = if (micTelemetry.isActiveCapture) TacCoral else NeonCyan
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp)),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, bayAccent.copy(alpha = 0.45f)),
+            color = ObsidianChassis
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawWithContent {
+                        drawContent()
+                        val r = 4.2f.dp.toPx()
+                        val inset = 8.dp.toPx()
+                        drawChassisScrew(Offset(inset, inset), r)
+                        drawChassisScrew(Offset(size.width - inset, inset), r)
+                        drawChassisScrew(Offset(inset, size.height - inset), r)
+                        drawChassisScrew(Offset(size.width - inset, size.height - inset), r)
+                    }
             ) {
-                HardwareLedIndicator(
-                    active = micTelemetry.isActiveCapture || hasAudio,
-                    color = if (micTelemetry.isActiveCapture) TacCoral else NeonCyan,
-                    sizeDp = 7
+                Image(
+                    painter = painterResource(id = R.drawable.img_console_bay),
+                    contentDescription = "Capture Console Bay",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
                 )
-                Text(
-                    text = editorState.statusBanner,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (micTelemetry.isActiveCapture) TacCoral else TextSecondary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onImportAudioClick,
-                    enabled = !editorState.isImportingAudio,
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
-                    shape = RoundedCornerShape(10.dp),
+                Box(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("deck_import_audio_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AudioFile,
-                        contentDescription = null,
-                        tint = ObsidianChassis,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = if (editorState.isImportingAudio) " LOAD…" else " IMPORT",
-                        color = ObsidianChassis,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                HardwareChipToggle(
-                    label = "OSC TONE",
-                    selected = false,
-                    onClick = onGenerateOscTone,
-                    accentColor = VioletMod,
-                    modifier = Modifier.testTag("osc_tone_button")
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xE80A0C12),
+                                    Color(0xC20E121B),
+                                    Color(0x780A0C12)
+                                )
+                            )
+                        )
                 )
-                if (activeBuf != null) {
-                    HardwareChipToggle(
-                        label = "${activeBuf.sampleRate / 1000}k ${activeBuf.sampleFormat.shortLabel}",
-                        selected = true,
-                        onClick = onOpenTools,
-                        accentColor = EmeraldSignal,
-                        modifier = Modifier.testTag("deck_format_chip")
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.2f))
+                        .align(Alignment.TopCenter)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(bayAccent.copy(alpha = 0.9f), bayAccent.copy(alpha = 0.15f))
+                            )
+                        )
+                        .align(Alignment.BottomCenter)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HardwareLedIndicator(
+                            active = micTelemetry.isActiveCapture || hasAudio,
+                            color = bayAccent,
+                            sizeDp = 7
+                        )
+                        Text(
+                            text = editorState.statusBanner,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (micTelemetry.isActiveCapture) TacCoral else TextPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onImportAudioClick,
+                            enabled = !editorState.isImportingAudio,
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("deck_import_audio_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AudioFile,
+                                contentDescription = null,
+                                tint = ObsidianChassis,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (editorState.isImportingAudio) " LOAD…" else " IMPORT",
+                                color = ObsidianChassis,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        HardwareChipToggle(
+                            label = "OSC TONE",
+                            selected = false,
+                            onClick = onGenerateOscTone,
+                            accentColor = VioletMod,
+                            modifier = Modifier.testTag("osc_tone_button")
+                        )
+                        if (activeBuf != null) {
+                            HardwareChipToggle(
+                                label = "${activeBuf.sampleRate / 1000}k ${activeBuf.sampleFormat.shortLabel}",
+                                selected = true,
+                                onClick = onOpenTools,
+                                accentColor = EmeraldSignal,
+                                modifier = Modifier.testTag("deck_format_chip")
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -328,15 +402,33 @@ fun DeckEditorScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-            VuPeakMeterBar(
-                peak = livePeak,
-                rms = liveRms,
-                label = when {
-                    micTelemetry.isLiveMonitoring -> "MON"
-                    micTelemetry.isRecording -> "MIC"
-                    else -> "OUT"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PhotorealAnalogVuMeter(
+                    peak = livePeak,
+                    rms = liveRms,
+                    label = when {
+                        micTelemetry.isLiveMonitoring -> "MON"
+                        micTelemetry.isRecording -> "MIC"
+                        else -> "VU"
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Box(modifier = Modifier.weight(1.35f)) {
+                    VuPeakMeterBar(
+                        peak = livePeak,
+                        rms = liveRms,
+                        label = when {
+                            micTelemetry.isLiveMonitoring -> "MON"
+                            micTelemetry.isRecording -> "MIC"
+                            else -> "OUT"
+                        }
+                    )
                 }
-            )
+            }
         }
 
         // 4. Precision Trim, Single-Row Audacity Strip & Collapsible Gain/Fades Drawer

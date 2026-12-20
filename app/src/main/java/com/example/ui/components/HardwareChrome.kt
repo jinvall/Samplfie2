@@ -349,6 +349,8 @@ fun HardwareLedIndicator(
 fun HardwarePanel(
     modifier: Modifier = Modifier,
     borderColor: Color = SurfaceHighlight.copy(alpha = 0.4f),
+    showRackScrews: Boolean = false,
+    woodCheeks: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isAccent = borderColor != HairlineDivider && borderColor != SurfaceHighlight.copy(alpha = 0.4f)
@@ -358,35 +360,61 @@ fun HardwarePanel(
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
             width = if (isAccent) 1.dp else 0.75.dp,
-            color = if (isAccent) borderColor.copy(alpha = 0.55f) else SurfaceHighlight.copy(alpha = 0.32f)
+            color = if (isAccent) borderColor.copy(alpha = 0.58f) else SurfaceHighlight.copy(alpha = 0.36f)
         ),
-        tonalElevation = 1.dp
+        tonalElevation = 2.dp
     ) {
         Column(
             modifier = Modifier
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            SurfaceCardTop.copy(alpha = 0.95f),
+                            Color(0xFF21252F).copy(alpha = 0.96f),
                             SurfaceCardBottom.copy(alpha = 0.98f)
                         )
                     )
                 )
                 .drawBehind {
+                    drawBrushedMetalGrain(alpha = 0.03f, lineSpacingPx = 3.5f)
+                    if (woodCheeks) {
+                        drawWalnutSideCheeks(cheekWidthPx = 8.dp.toPx())
+                    }
+                    // Top machined specular rim reflection
                     drawLine(
                         brush = Brush.horizontalGradient(
                             listOf(
                                 Color.Transparent,
-                                Color.White.copy(alpha = 0.06f),
+                                Color.White.copy(alpha = 0.14f),
                                 Color.Transparent
                             )
                         ),
-                        start = Offset(12.dp.toPx(), 1f),
-                        end = Offset(size.width - 12.dp.toPx(), 1f),
-                        strokeWidth = 1f
+                        start = Offset(10.dp.toPx(), 1f),
+                        end = Offset(size.width - 10.dp.toPx(), 1f),
+                        strokeWidth = 1.2f
                     )
+                    // Bottom recessed shadow lip
+                    drawLine(
+                        color = Color.Black.copy(alpha = 0.5f),
+                        start = Offset(0f, size.height - 1f),
+                        end = Offset(size.width, size.height - 1f),
+                        strokeWidth = 1.5f
+                    )
+                    if (showRackScrews) {
+                        val insetX = if (woodCheeks) 16.dp.toPx() else 9.dp.toPx()
+                        val insetY = 9.dp.toPx()
+                        val sr = 3.6.dp.toPx()
+                        drawChassisScrew(Offset(insetX, insetY), sr)
+                        drawChassisScrew(Offset(size.width - insetX, insetY), sr)
+                        drawChassisScrew(Offset(insetX, size.height - insetY), sr)
+                        drawChassisScrew(Offset(size.width - insetX, size.height - insetY), sr)
+                    }
                 }
-                .padding(12.dp),
+                .padding(
+                    start = if (woodCheeks) 18.dp else 12.dp,
+                    end = if (woodCheeks) 18.dp else 12.dp,
+                    top = 12.dp,
+                    bottom = 12.dp
+                ),
             content = content
         )
     }

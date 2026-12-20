@@ -573,13 +573,16 @@ class StudioEngine {
     }
 
     fun setSequencerSampleIfUnlocked(laneId: Int, buffer: AudioBuffer) {
+        val current = _sequencerState.value
+        val target = current.lanes.firstOrNull { it.id == laneId } ?: return
+        if (target.isSampleLocked) return
         val frozen = buffer.copy(samples = buffer.samples.copyOf())
-        val updated = _sequencerState.value.lanes.map { lane ->
+        val updated = current.lanes.map { lane ->
             if (lane.id == laneId && !lane.isSampleLocked) {
                 lane.copy(buffer = frozen, name = frozen.name.take(12))
             } else lane
         }
-        _sequencerState.value = _sequencerState.value.copy(lanes = updated)
+        _sequencerState.value = current.copy(lanes = updated)
     }
 
     fun toggleSequencerLaneLock(laneId: Int) {

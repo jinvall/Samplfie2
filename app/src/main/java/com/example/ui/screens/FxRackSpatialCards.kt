@@ -35,6 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +67,8 @@ import com.example.dsp.WahParams
 import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwareLedIndicator
 import com.example.ui.components.HardwareParameterSlider
+import com.example.ui.components.drawBrushedMetalGrain
+import com.example.ui.components.drawChassisScrew
 import com.example.ui.theme.AmberHot
 import com.example.ui.theme.BrushedPanel
 import com.example.ui.theme.EmeraldSignal
@@ -127,17 +132,42 @@ internal fun LmmsFxTileCard(
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onOpenEditor)
             .testTag("fx_tile_${moduleId.testTagKey}"),
-        color = if (enabled) BrushedPanel else GunmetalDeck,
+        color = Color.Transparent,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(
             width = if (enabled) 1.5.dp else 1.dp,
-            color = if (enabled) accentColor.copy(alpha = 0.85f) else HairlineDivider
+            color = if (enabled) accentColor.copy(alpha = 0.85f) else Color(0xFF3E4452)
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .background(
+                    Brush.verticalGradient(
+                        if (enabled) {
+                            listOf(Color(0xFF282E3A), Color(0xFF191D26))
+                        } else {
+                            listOf(Color(0xFF1C2029), Color(0xFF14171F))
+                        }
+                    )
+                )
+                .drawBehind {
+                    drawBrushedMetalGrain(alpha = 0.035f, lineSpacingPx = 3.2f)
+                    drawLine(
+                        color = Color.White.copy(alpha = if (enabled) 0.16f else 0.07f),
+                        start = Offset(0f, 1f),
+                        end = Offset(size.width, 1f),
+                        strokeWidth = 1f
+                    )
+                    val sr = 3.dp.toPx()
+                    val ix = 6.dp.toPx()
+                    val iy = 7.dp.toPx()
+                    drawChassisScrew(Offset(ix, iy), sr)
+                    drawChassisScrew(Offset(size.width - ix, iy), sr)
+                    drawChassisScrew(Offset(ix, size.height - iy), sr)
+                    drawChassisScrew(Offset(size.width - ix, size.height - iy), sr)
+                }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {

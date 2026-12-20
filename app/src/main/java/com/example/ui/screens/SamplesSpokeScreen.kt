@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.audio.SAMPLER_MODULE_COUNT
 import com.example.audio.SamplerModuleSlot
 import com.example.studio.LooperState
@@ -59,6 +60,8 @@ import com.example.ui.SavedTakeItem
 import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwarePanel
 import com.example.ui.components.HardwareParameterSlider
+import com.example.ui.components.PhotorealMpcPad
+import com.example.ui.components.PhotorealStudioBanner
 import com.example.ui.components.StudioActionStrip
 import com.example.ui.components.StudioSectionHeader
 import com.example.ui.theme.AmberHot
@@ -143,8 +146,17 @@ fun SamplesSpokeScreen(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Photorealistic Acoustic & Sampler Bay Banner
+        PhotorealStudioBanner(
+            imageResId = R.drawable.img_acoustic_booth,
+            title = "ACOUSTIC & SAMPLER BAY",
+            subtitle = "4-SLOT LOOPER • 12-MOD MP3/WAV SAMPLER",
+            accentColor = EmeraldSignal,
+            height = 72.dp
+        )
+
         // 1. Looper Master Console
-        HardwarePanel(borderColor = EmeraldSignal.copy(alpha = 0.45f)) {
+        HardwarePanel(borderColor = EmeraldSignal.copy(alpha = 0.45f), showRackScrews = true) {
             StudioSectionHeader(
                 title = "4-SLOT LOOPER",
                 subtitle = "${looperState.bpm.toInt()} BPM • TAP REFINE TO EDIT",
@@ -492,7 +504,9 @@ fun SamplesSpokeScreen(
         // 4. Illuminated 12-Module MPC/Koala Sampler Grid
         val activeModule = normalizedSamplerSlots[selectedSamplerIdx.coerceIn(0, SAMPLER_MODULE_COUNT - 1)]
         HardwarePanel(
-            borderColor = NeonCyan.copy(alpha = 0.5f),
+            borderColor = NeonCyan.copy(alpha = 0.55f),
+            showRackScrews = true,
+            woodCheeks = true,
             modifier = Modifier.testTag("hardware_sampler_12_panel")
         ) {
             val loadedCount = normalizedSamplerSlots.count { it.hasSample }
@@ -538,117 +552,89 @@ fun SamplesSpokeScreen(
                                     modSlot.hasSample -> AmberHot
                                     else -> SurfaceHighlight
                                 }
-                                Surface(
+                                PhotorealMpcPad(
+                                    accentColor = padAccent,
+                                    isLit = modSlot.isPlaying,
+                                    isSelected = isSel || modSlot.hasSample,
+                                    onClick = {
+                                        selectedSamplerIdx = modSlot.index
+                                        if (modSlot.hasSample) {
+                                            if (modSlot.isPlaying) {
+                                                onStopSamplerModule(modSlot.index)
+                                            } else {
+                                                onTriggerSamplerModule(modSlot.index)
+                                            }
+                                        }
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(80.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            selectedSamplerIdx = modSlot.index
-                                            if (modSlot.hasSample) {
-                                                if (modSlot.isPlaying) {
-                                                    onStopSamplerModule(modSlot.index)
-                                                } else {
-                                                    onTriggerSamplerModule(modSlot.index)
-                                                }
-                                            }
-                                        }
-                                        .testTag("sampler_pad_${modSlot.index}"),
-                                    color = Color.Transparent,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(
-                                        width = if (isSel || modSlot.isPlaying) 1.5.dp else 0.75.dp,
-                                        color = padAccent.copy(alpha = if (modSlot.hasSample || isSel) 0.8f else 0.35f)
-                                    )
+                                        .height(82.dp)
+                                        .testTag("sampler_pad_${modSlot.index}")
                                 ) {
-                                    Box(
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        if (modSlot.isPlaying) EmeraldSignal.copy(alpha = 0.24f)
-                                                        else if (isSel) NeonCyan.copy(alpha = 0.16f)
-                                                        else ElevatedBezel.copy(alpha = 0.5f),
-                                                        SegmentedTrackBg
-                                                    )
-                                                )
-                                            )
+                                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        if (modSlot.isPlaying || modSlot.hasSample) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(3.dp)
-                                                    .background(padAccent.copy(alpha = if (modSlot.isPlaying) 1f else 0.55f))
-                                                    .align(Alignment.BottomCenter)
-                                            )
-                                        }
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                                            verticalArrangement = Arrangement.SpaceBetween
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            Text(
+                                                text = modSlot.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = if (modSlot.isPlaying) EmeraldSignal else if (isSel) NeonCyan else TextPrimary,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = modSlot.label,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = if (modSlot.isPlaying) EmeraldSignal else if (isSel) NeonCyan else TextPrimary,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    if (modSlot.isLocked) {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.Lock,
-                                                            contentDescription = "Locked",
-                                                            tint = AmberHot,
-                                                            modifier = Modifier.size(11.dp)
-                                                        )
-                                                    }
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(7.dp)
-                                                            .clip(RoundedCornerShape(4.dp))
-                                                            .background(
-                                                                when {
-                                                                    modSlot.isPlaying -> EmeraldSignal
-                                                                    modSlot.hasSample -> AmberHot
-                                                                    else -> HairlineDivider.copy(alpha = 0.5f)
-                                                                }
-                                                            )
+                                                if (modSlot.isLocked) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Lock,
+                                                        contentDescription = "Locked",
+                                                        tint = AmberHot,
+                                                        modifier = Modifier.size(11.dp)
                                                     )
                                                 }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(7.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(
+                                                            when {
+                                                                modSlot.isPlaying -> EmeraldSignal
+                                                                modSlot.hasSample -> AmberHot
+                                                                else -> HairlineDivider.copy(alpha = 0.5f)
+                                                            }
+                                                        )
+                                                )
                                             }
-                                            Text(
-                                                text = modSlot.sampleName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (modSlot.hasSample) TextPrimary else TextMuted,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = if (modSlot.hasSample) {
-                                                    "${modSlot.sourceFormatTag} · ${"%.1f".format(modSlot.buffer?.durationSeconds ?: 0f)}s"
-                                                } else {
-                                                    "EMPTY"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (modSlot.isPlaying) EmeraldSignal else TextMuted,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
                                         }
+                                        Text(
+                                            text = modSlot.sampleName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (modSlot.hasSample) TextPrimary else TextMuted,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (modSlot.hasSample) {
+                                                "${modSlot.sourceFormatTag} · ${"%.1f".format(modSlot.buffer?.durationSeconds ?: 0f)}s"
+                                            } else {
+                                                "EMPTY"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (modSlot.isPlaying) EmeraldSignal else TextMuted,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }

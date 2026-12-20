@@ -231,7 +231,7 @@ object SpectrogramAnalyzer {
         if (buffer == null || buffer.frameCount < 32 || maxFrames <= 0 || freqBins <= 0) {
             return SpectrogramData.EMPTY
         }
-        val mono = buffer.toMonoSamples()
+        val totalFrames = buffer.frameCount
         val n = highestPowerOfTwo(fftSize.coerceIn(128, 2048))
         val sr = buffer.sampleRate.coerceAtLeast(8000)
         val nyquist = (sr / 2f * 0.96f).coerceAtLeast(400f)
@@ -250,11 +250,11 @@ object SpectrogramAnalyzer {
         val scale = 2f / n.toFloat()
 
         for (c in 0 until cols) {
-            val center = ((c + 0.5) / cols.toDouble() * mono.size).toInt()
-            val start = (center - n / 2).coerceIn(0, max(0, mono.size - 1))
+            val center = ((c + 0.5) / cols.toDouble() * totalFrames).toInt()
+            val start = (center - n / 2).coerceIn(0, max(0, totalFrames - 1))
             for (i in 0 until n) {
                 val idx = start + i
-                real[i] = if (idx < mono.size) mono[idx] * hann[i] else 0f
+                real[i] = if (idx < totalFrames) buffer.monoSampleAt(idx) * hann[i] else 0f
                 imag[i] = 0f
             }
             AudioAnalyzer.fftInPlace(real, imag)

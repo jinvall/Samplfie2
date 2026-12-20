@@ -40,28 +40,30 @@ object AudioImporter {
                 .replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 .ifBlank { "IMPORT_${System.currentTimeMillis()}" }
 
-            // Fast path 1: check if source is a standard RIFF WAV file without loading huge streams blindly
-            val wavHeadBytes = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    readWavIfHeaderMatches(stream)
-                }
-            }.getOrNull()
-
-            val decodedBuffer = if (wavHeadBytes != null) {
-                WavCodec.readWav(wavHeadBytes, displayName)
-            } else {
-                // Fast path 2: decode MP3 files cleanly via pure-Java jump3r MPGLib before MediaCodec
-                val mp3Bytes = runCatching {
+            // Fast path 1: check if source is a standard RIFF WAV file without keeping raw bytes alive past decode
+            val decodedBuffer = run {
+                val wavHeadBytes = runCatching {
                     context.contentResolver.openInputStream(uri)?.use { stream ->
-                        readMp3IfMatches(stream, rawFileName)
+                        readWavIfHeaderMatches(stream)
                     }
                 }.getOrNull()
-                if (mp3Bytes != null) {
-                    Mp3Jump3rDecoder.decodeMp3Bytes(mp3Bytes, displayName).getOrNull()
-                        ?.buffer
-                        ?: decodeWithMediaCodec(context, uri, displayName)
+                if (wavHeadBytes != null) {
+                    WavCodec.readWav(wavHeadBytes, displayName)
                 } else {
-                    decodeWithMediaCodec(context, uri, displayName)
+                    // Fast path 2: decode MP3 files cleanly via pure-Java jump3r MPGLib before MediaCodec
+                    val mp3Decoded = run {
+                        val mp3Bytes = runCatching {
+                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                readMp3IfMatches(stream, rawFileName)
+                            }
+                        }.getOrNull()
+                        if (mp3Bytes != null) {
+                            Mp3Jump3rDecoder.decodeMp3Bytes(mp3Bytes, displayName).getOrNull()?.buffer
+                        } else {
+                            null
+                        }
+                    }
+                    mp3Decoded ?: decodeWithMediaCodec(context, uri, displayName)
                 }
             }
 

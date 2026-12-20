@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.tuner.TunerInputSource
 import com.example.tuner.TuningPreset
 import com.example.ui.TunerUiState
@@ -44,6 +45,7 @@ import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwareLedIndicator
 import com.example.ui.components.HardwarePanel
 import com.example.ui.components.HardwareParameterSlider
+import com.example.ui.components.PhotorealStudioBanner
 import com.example.ui.theme.AmberHot
 import com.example.ui.theme.EmeraldSignal
 import com.example.ui.theme.HairlineDivider
@@ -93,9 +95,18 @@ fun TunerSpokeScreen(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        PhotorealStudioBanner(
+            imageResId = R.drawable.img_acoustic_booth,
+            title = "CALIBRATION & TUNER BAY",
+            subtitle = "PRECISION YIN STROBE • A4 = ${"%.1f".format(a4ReferenceHz)} Hz",
+            accentColor = meterColor,
+            height = 70.dp
+        )
+
         // 1. Chromatic Arc Meter & Note Telemetry
         HardwarePanel(
             borderColor = meterColor.copy(alpha = 0.7f),
+            showRackScrews = true,
             modifier = Modifier.testTag("tuner_meter_panel")
         ) {
             Row(
@@ -134,73 +145,112 @@ fun TunerSpokeScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(132.dp)
-                    .testTag("tuner_gauge_canvas")
+            Surface(
+                color = Color(0xFF0A0C10),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.5.dp, Color(0xFF535B6B)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                val center = Offset(size.width / 2f, size.height * 0.86f)
-                val radius = minOf(size.width * 0.40f, size.height * 0.74f)
-                val arcTopLeft = Offset(center.x - radius, center.y - radius)
-                val arcSize = Size(radius * 2f, radius * 2f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .padding(3.dp)
+                        .testTag("tuner_gauge_canvas")
+                ) {
+                    // Warm vintage tungsten glass tuner dial face
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            colors = listOf(Color(0xFF28241C), Color(0xFF171614), Color(0xFF0D0D0E)),
+                            center = Offset(size.width / 2f, size.height * 0.4f),
+                            radius = size.width * 0.65f
+                        )
+                    )
+                    val center = Offset(size.width / 2f, size.height * 0.88f)
+                    val radius = minOf(size.width * 0.40f, size.height * 0.76f)
+                    val arcTopLeft = Offset(center.x - radius, center.y - radius)
+                    val arcSize = Size(radius * 2f, radius * 2f)
 
-                drawArc(
-                    color = HairlineDivider,
-                    startAngle = 195f,
-                    sweepAngle = 150f,
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcSize,
-                    style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
-                )
+                    drawArc(
+                        color = HairlineDivider,
+                        startAngle = 195f,
+                        sweepAngle = 150f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+                    )
 
-                // Center ±3 cents sweet zone
-                drawArc(
-                    color = EmeraldSignal.copy(alpha = 0.65f),
-                    startAngle = 264f,
-                    sweepAngle = 12f,
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcSize,
-                    style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
-                )
+                    // Center ±3 cents sweet zone
+                    drawArc(
+                        color = EmeraldSignal.copy(alpha = 0.75f),
+                        startAngle = 264f,
+                        sweepAngle = 12f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
+                    )
 
-                // Calibration tick marks
-                for (centsTick in -50..50 step 10) {
-                    val deg = 270.0 + (centsTick / 50.0) * 68.0
-                    val rad = deg * PI / 180.0
-                    val rIn = radius * if (centsTick == 0) 0.78f else 0.86f
-                    val rOut = radius * 1.06f
+                    // Calibration tick marks
+                    for (centsTick in -50..50 step 10) {
+                        val deg = 270.0 + (centsTick / 50.0) * 68.0
+                        val rad = deg * PI / 180.0
+                        val rIn = radius * if (centsTick == 0) 0.76f else 0.85f
+                        val rOut = radius * 1.06f
+                        drawLine(
+                            color = if (centsTick == 0) EmeraldSignal else Color(0xFF9EA6B4).copy(alpha = 0.65f),
+                            start = Offset(
+                                center.x + (rIn * cos(rad)).toFloat(),
+                                center.y + (rIn * sin(rad)).toFloat()
+                            ),
+                            end = Offset(
+                                center.x + (rOut * cos(rad)).toFloat(),
+                                center.y + (rOut * sin(rad)).toFloat()
+                            ),
+                            strokeWidth = if (centsTick == 0) 3.dp.toPx() else 1.5.dp.toPx()
+                        )
+                    }
+
+                    // Dynamic Needle with cast drop shadow
+                    val needleDeg = 270.0 + (centsClamped / 50.0) * 68.0
+                    val needleRad = needleDeg * PI / 180.0
+                    val tip = Offset(
+                        center.x + (radius * 0.94f * cos(needleRad)).toFloat(),
+                        center.y + (radius * 0.94f * sin(needleRad)).toFloat()
+                    )
                     drawLine(
-                        color = if (centsTick == 0) EmeraldSignal else HairlineDivider,
-                        start = Offset(
-                            center.x + (rIn * cos(rad)).toFloat(),
-                            center.y + (rIn * sin(rad)).toFloat()
+                        color = Color.Black.copy(alpha = 0.5f),
+                        start = Offset(center.x + 2f, center.y + 2f),
+                        end = Offset(tip.x + 2f, tip.y + 2f),
+                        strokeWidth = 4.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = meterColor,
+                        start = center,
+                        end = tip,
+                        strokeWidth = 3.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    // Chrome pivot cap
+                    drawCircle(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            colors = listOf(Color(0xFFE0E6F0), Color(0xFF565E6B), Color(0xFF20242C)),
+                            center = Offset(center.x - 2f, center.y - 2f),
+                            radius = 11.dp.toPx()
                         ),
-                        end = Offset(
-                            center.x + (rOut * cos(rad)).toFloat(),
-                            center.y + (rOut * sin(rad)).toFloat()
-                        ),
-                        strokeWidth = if (centsTick == 0) 3.dp.toPx() else 1.5.dp.toPx()
+                        radius = 8.dp.toPx(),
+                        center = center
+                    )
+                    // Diagonal glass glare sheen
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.08f),
+                        start = Offset(0f, size.height * 0.25f),
+                        end = Offset(size.width * 0.55f, 0f),
+                        strokeWidth = 24.dp.toPx()
                     )
                 }
-
-                // Dynamic Needle
-                val needleDeg = 270.0 + (centsClamped / 50.0) * 68.0
-                val needleRad = needleDeg * PI / 180.0
-                val tip = Offset(
-                    center.x + (radius * 0.94f * cos(needleRad)).toFloat(),
-                    center.y + (radius * 0.94f * sin(needleRad)).toFloat()
-                )
-                drawLine(
-                    color = meterColor,
-                    start = center,
-                    end = tip,
-                    strokeWidth = 4.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-                drawCircle(color = meterColor, radius = 7.dp.toPx(), center = center)
             }
 
             // Big Note & Frequency Telemetry Row

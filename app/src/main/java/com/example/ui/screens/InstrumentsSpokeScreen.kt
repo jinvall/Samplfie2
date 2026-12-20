@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.drums.BeaterSide
 import com.example.drums.CustomDrumKitState
 import com.example.drums.DrumAddonType
@@ -52,6 +53,9 @@ import com.example.ui.components.DrumKitStudioSection
 import com.example.ui.components.HardwareChipToggle
 import com.example.ui.components.HardwarePanel
 import com.example.ui.components.HardwareParameterSlider
+import com.example.ui.components.PhotorealMpcPad
+import com.example.ui.components.PhotorealRotaryKnob
+import com.example.ui.components.PhotorealStudioBanner
 import com.example.ui.components.StudioActionStrip
 import com.example.ui.components.StudioCompactIconButton
 import com.example.ui.components.StudioSectionHeader
@@ -132,6 +136,15 @@ fun InstrumentsSpokeScreen(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Photorealistic Synth & Drum Island Header
+        PhotorealStudioBanner(
+            imageResId = R.drawable.img_synth_bay,
+            title = "SYNTH & DRUM ISLAND",
+            subtitle = "ANALOG CONSOLE • 16-STEP RACK • ${sequencerState.bpm.toInt()} BPM",
+            accentColor = AmberHot,
+            height = 74.dp
+        )
+
         // 0. Arrangeable & Customizable Electric / Non-Electric Drum Kit Studio
         DrumKitStudioSection(
             kitState = customDrumKitState,
@@ -157,8 +170,12 @@ fun InstrumentsSpokeScreen(
             onSendPieceToDeck = onSendDrumPieceToDeck
         )
 
-        // 1. Sequencer Master Console & Tactile Performance Pads
-        HardwarePanel(borderColor = AmberHot.copy(alpha = 0.45f)) {
+        // 1. Sequencer Master Console & Tactile Performance Pads (Walnut Wood Cheeks)
+        HardwarePanel(
+            borderColor = AmberHot.copy(alpha = 0.55f),
+            showRackScrews = true,
+            woodCheeks = true
+        ) {
             StudioSectionHeader(
                 title = "SEQ & PADS",
                 subtitle = "STEP ${sequencerState.currentStep + 1}/16 • ${sequencerState.bpm.toInt()} BPM",
@@ -192,84 +209,62 @@ fun InstrumentsSpokeScreen(
             )
 
             Spacer(modifier = Modifier.height(10.dp))
-            // Illuminated MPC-style trigger pads
+            // Photorealistic rubberized Akai/MPC silicone trigger pads
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 sequencerState.lanes.forEachIndexed { idx, lane ->
                     val padColor = laneColors[idx % laneColors.size]
-                    Surface(
+                    PhotorealMpcPad(
+                        accentColor = padColor,
+                        isLit = sequencerState.isPlaying && lane.steps.getOrNull(sequencerState.currentStep) == true,
+                        isSelected = !lane.isMuted,
+                        onClick = { onTriggerLanePad(lane.id) },
                         modifier = Modifier
                             .weight(1f)
-                            .height(60.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onTriggerLanePad(lane.id) }
-                            .testTag("inst_pad_${lane.id}"),
-                        color = Color.Transparent,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, padColor.copy(alpha = 0.65f))
+                            .height(64.dp)
+                            .testTag("inst_pad_${lane.id}")
                     ) {
-                        Box(
+                        Text(
+                            text = lane.name,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            padColor.copy(alpha = 0.24f),
-                                            SegmentedTrackBg
-                                        )
-                                    )
-                                )
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .background(padColor.copy(alpha = 0.9f))
-                                    .align(Alignment.BottomCenter)
-                            )
-                            Text(
-                                text = lane.name,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(horizontal = 4.dp)
-                            )
-                        }
+                                .align(Alignment.Center)
+                                .padding(horizontal = 4.dp)
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    HardwareParameterSlider(
-                        label = "TEMPO",
-                        valueText = "${sequencerState.bpm.toInt()} BPM",
-                        value = sequencerState.bpm,
-                        valueRange = 60f..180f,
-                        accentColor = AmberHot,
-                        onValueChange = onSetBpm
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    HardwareParameterSlider(
-                        label = "SWING",
-                        valueText = "${(sequencerState.swing * 100).toInt()}%",
-                        value = sequencerState.swing,
-                        valueRange = 0f..0.45f,
-                        accentColor = VioletMod,
-                        onValueChange = onSetSwing
-                    )
-                }
+                PhotorealRotaryKnob(
+                    label = "TEMPO",
+                    valueText = "${sequencerState.bpm.toInt()} BPM",
+                    value = sequencerState.bpm,
+                    valueRange = 60f..180f,
+                    accentColor = AmberHot,
+                    knobSize = 58.dp,
+                    onValueChange = onSetBpm
+                )
+                PhotorealRotaryKnob(
+                    label = "SWING",
+                    valueText = "${(sequencerState.swing * 100f).toInt()}%",
+                    value = sequencerState.swing,
+                    valueRange = 0f..0.45f,
+                    accentColor = VioletMod,
+                    knobSize = 58.dp,
+                    onValueChange = onSetSwing
+                )
             }
 
             Spacer(modifier = Modifier.height(6.dp))

@@ -38,30 +38,55 @@ data class WaveformPeaks(
 object AudioAnalyzer {
 
     fun computeWaveformPeaks(buffer: AudioBuffer, bucketCount: Int): WaveformPeaks {
-        if (bucketCount <= 0 || buffer.frameCount == 0) {
+        val totalFrames = buffer.frameCount
+        if (bucketCount <= 0 || totalFrames <= 0 || buffer.channels <= 0) {
             return WaveformPeaks(FloatArray(0), FloatArray(0), FloatArray(0))
         }
-        val mono = buffer.toMonoSamples()
+        val ch = buffer.channels
+        val raw = buffer.samples
         val mins = FloatArray(bucketCount)
         val maxs = FloatArray(bucketCount)
         val rms = FloatArray(bucketCount)
-        val samplesPerBucket = max(1f, mono.size.toFloat() / bucketCount.toFloat())
+        val samplesPerBucket = max(1f, totalFrames.toFloat() / bucketCount.toFloat())
+        val invCh = 1f / ch
 
         for (b in 0 until bucketCount) {
-            val start = (b * samplesPerBucket).toInt().coerceIn(0, mono.size - 1)
-            val end = ((b + 1) * samplesPerBucket).toInt().coerceIn(start + 1, mono.size)
+            val start = (b * samplesPerBucket).toInt().coerceIn(0, totalFrames - 1)
+            val end = ((b + 1) * samplesPerBucket).toInt().coerceIn(start + 1, totalFrames)
+            // Stride huge buckets so a 3-minute song computes peaks instantaneously
+            val span = end - start
+            val step = max(1, span / 2048)
             var lo = 1f
             var hi = -1f
             var sumSq = 0.0
-            for (i in start until end) {
-                val s = mono[i]
+            var count = 0
+            var f = start
+            while (f < end) {
+                val s = if (ch == 1) {
+                    raw[f]
+                } else {
+                    var sum = 0f
+                    val base = f * ch
+                    for (c in 0 until ch) {
+                        sum += raw[base + c]
+                    }
+                    sum * invCh
+                }
                 if (s < lo) lo = s
                 if (s > hi) hi = s
                 sumSq += s * s
+                count++
+                f += step
             }
-            mins[b] = lo
-            maxs[b] = hi
-            rms[b] = sqrt(sumSq / (end - start)).toFloat().coerceIn(0f, 1f)
+            if (count == 0) {
+                mins[b] = 0f
+                maxs[b] = 0f
+                rms[b] = 0f
+            } else {
+                mins[b] = lo
+                maxs[b] = hi
+                rms[b] = sqrt(sumSq / count).toFloat().coerceIn(0f, 1f)
+            }
         }
         return WaveformPeaks(mins, maxs, rms)
     }
@@ -72,14 +97,10 @@ object AudioAnalyzer {
         fftSize: Int = 512,
         bandCount: Int = 32
     ): FloatArray {
-        if (buffer.frameCount == 0 || bandCount <= 0) return FloatArray(max(0, bandCount))
-        val mono = buffer.toMonoSamples()
-        val windowStart = (centerFrame - fftSize / 2).coerceIn(0, max(0, mono.size - fftSize))
-        val slice = FloatArray(fftSize)
-        val copyLen = min(fftSize, mono.size - windowStart)
-        if (copyLen > 0) {
-            System.arraycopy(mono, windowStart, slice, 0, copyLen)
-        }
+        val totalFrames = buffer.frameCount
+        if (totalFrames == 0 || bandCount <= 0) return FloatArray(max(0, bandCount))
+        val windowStart = (centerFrame - fftSize / 2).coerceIn(0, max(0, totalFrames - fftSize))
+        val slice = buffer.readMonoWindow(windowStart, fftSize)
         return computeSpectrumFromSamples(slice, buffer.sampleRate, fftSize, bandCount)
     }
 
